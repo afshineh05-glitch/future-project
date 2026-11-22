@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -5,20 +7,34 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:future_project/models/canonical_exercise.dart';
 import 'package:future_project/services/canonical_exercise_resolver.dart';
 import 'package:future_project/services/exercise_catalog_repository.dart';
+import 'package:future_project/services/training_anatomy_repair_service.dart';
 import 'package:future_project/theme/app_theme.dart';
+import 'package:future_project/widgets/desktop_readable.dart';
 import 'package:future_project/widgets/exercise_video_player.dart';
 import 'package:future_project/services/exercise_anatomy_service.dart';
 
-String _normalizeExerciseLookup(String value) {
-  return value
-      .trim()
-      .toLowerCase()
-      .replaceAll('—', ' ')
-      .replaceAll('–', ' ')
-      .replaceAll('-', ' ')
-      .replaceAll(RegExp(r'[^a-z0-9() ]'), ' ')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
+String _humanizePlanValue(String value) => value
+    .split(RegExp(r'[_\s]+'))
+    .where((part) => part.isNotEmpty)
+    .map((part) => '${part[0].toUpperCase()}${part.substring(1)}')
+    .join(' ');
+
+class _AnatomyRepairTarget {
+  const _AnatomyRepairTarget({
+    required this.rowId,
+    required this.dayId,
+    required this.displayName,
+    required this.primaryMuscles,
+    required this.secondaryMuscles,
+    required this.source,
+  });
+
+  final String rowId;
+  final String dayId;
+  final String displayName;
+  final List<String> primaryMuscles;
+  final List<String> secondaryMuscles;
+  final CanonicalExercise? source;
 }
 
 class TrainingPlanScreen extends StatefulWidget {
@@ -29,13 +45,22 @@ class TrainingPlanScreen extends StatefulWidget {
 }
 
 class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
+  static const Duration _generationTimeout = Duration(seconds: 75);
+  static const Duration _loadTimeout = Duration(seconds: 20);
   bool loading = true;
   bool _isGenerating = false;
   bool _isAdjusting = false;
+  bool _catalogRepairRequired = false;
+  int _rejectedExerciseCount = 0;
+  int _unknownExerciseCount = 0;
+  List<_AnatomyRepairTarget> _anatomyRepairTargets = const [];
   String? error;
   Map<String, dynamic>? plan;
   List<Map<String, dynamic>> days = [];
   int selectedDayIndex = 0;
+  late final ExerciseCatalogRepository _catalogRepository =
+      ExerciseCatalogRepository(rootBundle.loadString);
+  List<CanonicalExercise> _exerciseLibrary = const [];
 
   @override
   void initState() {
@@ -57,13 +82,6 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
     }
 
     try {
-      final Map<String, dynamic>? foundation = await s
-          .from('user_foundations')
-          .select('sex')
-          .eq('user_id', user.id)
-          .maybeSingle();
-      final ExerciseAnatomyProfile? anatomyProfile =
-          ExerciseAnatomyService.profileFromFoundationValue(foundation?['sex']);
       final p = await s
           .from('training_plans')
           .select(
@@ -73,7 +91,8 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
           .eq('status', 'active')
           .order('created_at', ascending: false)
           .limit(1)
-          .maybeSingle();
+          .maybeSingle()
+          .timeout(_loadTimeout);
 
       if (p == null) {
         if (!mounted) return;
@@ -82,6 +101,10 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
           days = [];
           loading = false;
           selectedDayIndex = 0;
+          _catalogRepairRequired = false;
+          _rejectedExerciseCount = 0;
+          _unknownExerciseCount = 0;
+          _anatomyRepairTargets = const [];
         });
         return;
       }
@@ -98,22 +121,24 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
             ')',
           )
           .eq('plan_id', p['id'])
-          .order('day_number');
+          .order('day_number')
+          .timeout(_loadTimeout);
 
-      final List<CanonicalExercise> library = await ExerciseCatalogRepository(
-        rootBundle.loadString,
-      ).load();
+      final List<CanonicalExercise> library = await _catalogRepository.load(
+        refresh: true,
+      );
       final CanonicalExerciseResolver resolver = CanonicalExerciseResolver(
         library,
       );
+      var rejectedExerciseCount = 0;
+      var unknownExerciseCount = 0;
+      final anatomyRepairTargets = <_AnatomyRepairTarget>[];
 
       CanonicalExercise? findLibraryItem(Map<String, dynamic> exercise) {
         return resolver
             .resolve(
               canonicalId: exercise['exercise_id']?.toString(),
-              name: _normalizeExerciseLookup(
-                exercise['exercise_name']?.toString() ?? '',
-              ),
+              name: exercise['exercise_name']?.toString(),
             )
             .exercise;
       }
@@ -121,50 +146,81 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
       final loaded =
           (raw as List).map((e) {
             final d = Map<String, dynamic>.from(e as Map);
+            final dayId = d['id']?.toString() ?? '';
 
             final ex =
-                ((d['training_exercises'] as List?) ?? []).map((x) {
-                  final exercise = Map<String, dynamic>.from(x as Map);
-                  final libraryItem = findLibraryItem(exercise);
+                ((d['training_exercises'] as List?) ?? [])
+                    .map<Map<String, dynamic>?>((x) {
+                      final exercise = Map<String, dynamic>.from(x as Map);
+                      final libraryItem = findLibraryItem(exercise);
 
-                  if (libraryItem != null) {
-                    exercise['exercise_id'] = libraryItem.canonicalId;
-                    exercise['canonical_exercise_name'] =
-                        libraryItem.displayName;
-                    if (libraryItem.primaryMuscles.isNotEmpty) {
-                      exercise['primary_muscles'] = libraryItem.primaryMuscles;
-                    }
-                    if (libraryItem.secondaryMuscles.isNotEmpty) {
-                      exercise['secondary_muscles'] =
-                          libraryItem.secondaryMuscles;
-                    }
-                    exercise['resolved_anatomy_asset'] =
-                        ExerciseAnatomyService.resolveApproved(
-                          profile: anatomyProfile,
-                          maleAsset: libraryItem.maleAnatomyAsset,
-                          maleStatus: libraryItem.maleAnatomyStatus,
-                          femaleAsset: libraryItem.femaleAnatomyAsset,
-                          femaleStatus: libraryItem.femaleAnatomyStatus,
-                          legacyExerciseName: libraryItem.sourceName,
-                        );
-                    exercise['video_url'] =
-                        libraryItem.videoAsset ?? exercise['video_url'];
-                    exercise['library_matched'] = true;
-                  } else {
-                    exercise['library_matched'] = false;
-                    exercise['resolved_anatomy_asset'] =
-                        ExerciseAnatomyService.resolve(
-                          profile: anatomyProfile,
-                          legacyExerciseName: exercise['exercise_name']
-                              ?.toString(),
-                        );
-                  }
+                      // Saved legacy/free-text exercises are intentionally hidden.
+                      // Training Plan is a strict projection of the 412-item catalog.
+                      if (libraryItem == null) {
+                        rejectedExerciseCount++;
+                        final rowId = exercise['id']?.toString() ?? '';
+                        final primaryMuscles =
+                            ((exercise['primary_muscles'] as List?) ?? const [])
+                                .map((muscle) => muscle.toString())
+                                .toList(growable: false);
+                        final secondaryMuscles =
+                            ((exercise['secondary_muscles'] as List?) ??
+                                    const [])
+                                .map((muscle) => muscle.toString())
+                                .toList(growable: false);
+                        if (rowId.isNotEmpty &&
+                            dayId.isNotEmpty &&
+                            (primaryMuscles.isNotEmpty ||
+                                secondaryMuscles.isNotEmpty)) {
+                          anatomyRepairTargets.add(
+                            _AnatomyRepairTarget(
+                              rowId: rowId,
+                              dayId: dayId,
+                              displayName:
+                                  exercise['exercise_name']?.toString() ??
+                                  'legacy exercise',
+                              primaryMuscles: primaryMuscles,
+                              secondaryMuscles: secondaryMuscles,
+                              source: null,
+                            ),
+                          );
+                        } else {
+                          unknownExerciseCount++;
+                        }
+                        return null;
+                      }
 
-                  return exercise;
-                }).toList()..sort(
-                  (a, b) => ((a['exercise_order'] as num?)?.toInt() ?? 0)
-                      .compareTo((b['exercise_order'] as num?)?.toInt() ?? 0),
-                );
+                      final anatomyAsset =
+                          ExerciseAnatomyService.resolveTrainingArtwork(
+                            canonicalId: libraryItem.canonicalId,
+                            asset: libraryItem.maleAnatomyAsset,
+                            status: libraryItem.maleAnatomyStatus,
+                          );
+                      exercise['exercise_id'] = libraryItem.canonicalId;
+                      exercise['canonical_exercise_name'] =
+                          libraryItem.displayName;
+                      exercise['catalog_source_name'] = libraryItem.sourceName;
+                      if (libraryItem.primaryMuscles.isNotEmpty) {
+                        exercise['primary_muscles'] =
+                            libraryItem.primaryMuscles;
+                      }
+                      if (libraryItem.secondaryMuscles.isNotEmpty) {
+                        exercise['secondary_muscles'] =
+                            libraryItem.secondaryMuscles;
+                      }
+                      exercise['resolved_anatomy_asset'] = anatomyAsset;
+                      exercise['video_url'] =
+                          libraryItem.videoAsset ?? exercise['video_url'];
+                      exercise['library_matched'] = true;
+
+                      return exercise;
+                    })
+                    .whereType<Map<String, dynamic>>()
+                    .toList()
+                  ..sort(
+                    (a, b) => ((a['exercise_order'] as num?)?.toInt() ?? 0)
+                        .compareTo((b['exercise_order'] as num?)?.toInt() ?? 0),
+                  );
 
             d['training_exercises'] = ex;
             return d;
@@ -174,16 +230,35 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
             ),
           );
 
+      final catalogRepairRequired =
+          rejectedExerciseCount > 0 ||
+          loaded.any(
+            (day) =>
+                ((day['training_exercises'] as List?) ?? const []).length < 3,
+          );
+
       if (!mounted) return;
       setState(() {
         plan = Map<String, dynamic>.from(p);
         days = loaded;
         loading = false;
         error = null;
+        _catalogRepairRequired = catalogRepairRequired;
+        _rejectedExerciseCount = rejectedExerciseCount;
+        _unknownExerciseCount = unknownExerciseCount;
+        _anatomyRepairTargets = List.unmodifiable(anatomyRepairTargets);
+        _exerciseLibrary = List.unmodifiable(library);
 
         if (selectedDayIndex >= loaded.length) {
           selectedDayIndex = 0;
         }
+      });
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        loading = false;
+        error =
+            'Training Plan took too long to load. Check your connection and try again.';
       });
     } catch (e) {
       if (!mounted) return;
@@ -192,6 +267,96 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
         error = 'Could not load Training Plan: $e';
       });
     }
+  }
+
+  Future<void> _refreshAll() async {
+    _catalogRepository.invalidate();
+    await _load();
+  }
+
+  Future<void> _showExerciseLibrary() async {
+    var library = _exerciseLibrary;
+    if (library.isEmpty) {
+      library = await _catalogRepository.load(refresh: true);
+      if (!mounted) return;
+      setState(() => _exerciseLibrary = List.unmodifiable(library));
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.background,
+      builder: (_) => _ExerciseLibrarySheet(exercises: library),
+    );
+  }
+
+  Future<bool> _replaceUnavailableAnatomyExercises() async {
+    final targets = List<_AnatomyRepairTarget>.from(_anatomyRepairTargets);
+    if (targets.isEmpty) return true;
+
+    final library = await ExerciseCatalogRepository(
+      rootBundle.loadString,
+    ).load();
+    final usedByDay = <String, Set<String>>{};
+    for (final day in days) {
+      final dayId = day['id']?.toString() ?? '';
+      if (dayId.isEmpty) continue;
+      usedByDay[dayId] = {
+        for (final exercise
+            in ((day['training_exercises'] as List?) ?? const []))
+          if ((exercise as Map)['exercise_id'] != null)
+            exercise['exercise_id'].toString(),
+      };
+    }
+
+    final assignments = <(_AnatomyRepairTarget, CanonicalExercise)>[];
+    var hasUnresolvedTargets = false;
+    for (final target in targets) {
+      final excluded = usedByDay.putIfAbsent(target.dayId, () => <String>{});
+      final replacement =
+          (target.source == null
+              ? null
+              : TrainingAnatomyRepairService.bestReplacement(
+                  source: target.source!,
+                  library: library,
+                  excludedIds: excluded,
+                )) ??
+          TrainingAnatomyRepairService.bestReplacementForMuscles(
+            primaryMuscles: target.primaryMuscles,
+            secondaryMuscles: target.secondaryMuscles,
+            library: library,
+            excludedIds: excluded,
+          );
+      if (replacement == null) {
+        // Some catalog entries (for example Battle Ropes) intentionally have
+        // no reviewed metadata yet. Do not fail the entire saved plan because
+        // one row cannot be repaired locally; the catalog generator gets a
+        // chance to rebuild those rows below.
+        hasUnresolvedTargets = true;
+        continue;
+      }
+      assignments.add((target, replacement));
+      excluded.add(replacement.canonicalId);
+    }
+
+    final client = Supabase.instance.client;
+    for (final assignment in assignments) {
+      final target = assignment.$1;
+      final replacement = assignment.$2;
+      await client
+          .from('training_exercises')
+          .update({
+            'exercise_id': replacement.canonicalId,
+            'exercise_name': replacement.displayName,
+            'primary_muscles': replacement.primaryMuscles,
+            'secondary_muscles': replacement.secondaryMuscles,
+            'selection_reason':
+                'Anatomy-ready equivalent preserving the planned muscle focus.',
+          })
+          .eq('id', target.rowId);
+    }
+
+    return !hasUnresolvedTargets;
   }
 
   Future<void> _generateTrainingPlan() async {
@@ -207,10 +372,8 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
           .instance
           .client
           .functions
-          .invoke(
-            'generate-training-strategy',
-            body: const <String, dynamic>{},
-          );
+          .invoke('generate-training-strategy', body: const <String, dynamic>{})
+          .timeout(_generationTimeout);
 
       if (strategyResponse.status < 200 || strategyResponse.status >= 300) {
         throw Exception(
@@ -226,7 +389,8 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
               'mode': 'generate',
               'use_saved_strategy': true,
             },
-          );
+          )
+          .timeout(_generationTimeout);
 
       if (response.status < 200 || response.status >= 300) {
         throw Exception(
@@ -242,6 +406,13 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Your Training Plan is ready.')),
       );
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        error =
+            'Plan generation took too long. Your saved Foundation is safe. '
+            'Check your connection and try again.';
+      });
     } on FunctionException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -259,6 +430,98 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
         setState(() {
           _isGenerating = false;
         });
+      }
+    }
+  }
+
+  Future<void> _repairTrainingPlanCatalog() async {
+    if (_isAdjusting || plan == null) return;
+
+    setState(() {
+      _isAdjusting = true;
+      error = null;
+    });
+
+    try {
+      var requiresGeneratedRepair = true;
+      if (_unknownExerciseCount == 0 &&
+          _anatomyRepairTargets.length == _rejectedExerciseCount &&
+          _anatomyRepairTargets.isNotEmpty) {
+        requiresGeneratedRepair = !await _replaceUnavailableAnatomyExercises();
+      }
+
+      if (requiresGeneratedRepair) {
+        final FunctionResponse response = await Supabase
+            .instance
+            .client
+            .functions
+            .invoke(
+              'generate-training-plan',
+              body: const <String, dynamic>{
+                'mode': 'adjust',
+                'reason_code': 'catalog_migration',
+                'reason_label':
+                    'Upgrade plan to the canonical exercise catalog',
+                'user_note':
+                    'Replace every legacy or unmatched exercise with an appropriate exercise from the canonical 412-item catalog.',
+              },
+            )
+            .timeout(_generationTimeout);
+
+        if (response.status < 200 || response.status >= 300) {
+          throw Exception(
+            'Catalog upgrade returned ${response.status}: ${response.data}',
+          );
+        }
+      }
+
+      selectedDayIndex = 0;
+      await _load();
+      if (_unknownExerciseCount == 0 &&
+          _anatomyRepairTargets.length == _rejectedExerciseCount &&
+          _anatomyRepairTargets.isNotEmpty) {
+        await _replaceUnavailableAnatomyExercises();
+        await _load();
+      }
+      if (_catalogRepairRequired) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Some exercises still need reviewed anatomy artwork. '
+              'The available plan remains accessible.',
+            ),
+          ),
+        );
+        return;
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Training Plan upgraded to the 412-item catalog.'),
+        ),
+      );
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        error =
+            'Catalog upgrade took too long. Your previous plan is still safe.';
+      });
+    } on FunctionException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        error =
+            'Could not upgrade Training Plan: '
+            '${e.details ?? e.reasonPhrase ?? e.status}';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        error = 'Could not upgrade Training Plan: $e';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isAdjusting = false);
       }
     }
   }
@@ -297,7 +560,8 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
               'user_note': request['user_note'],
               'new_session_minutes': request['new_session_minutes'],
             },
-          );
+          )
+          .timeout(_generationTimeout);
 
       if (response.status < 200 || response.status >= 300) {
         throw Exception(
@@ -313,6 +577,12 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Your adjusted Training Plan is ready.')),
       );
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        error =
+            'The adjustment took too long. Your current plan was not changed.';
+      });
     } on FunctionException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -348,7 +618,17 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
         elevation: 0,
         actions: [
           IconButton(
-            onPressed: _load,
+            key: const Key('exercise-library-button'),
+            tooltip: 'Exercise Library',
+            onPressed: _showExerciseLibrary,
+            icon: const Icon(
+              Icons.menu_book_rounded,
+              color: AppTheme.primaryGreen,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Refresh training and exercise catalog',
+            onPressed: _refreshAll,
             icon: const Icon(
               Icons.refresh_rounded,
               color: AppTheme.primaryGreen,
@@ -357,12 +637,16 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
         ],
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-      floatingActionButton: plan == null || loading || error != null
+      floatingActionButton:
+          plan == null || loading || error != null || _catalogRepairRequired
           ? null
           : FloatingActionButton.extended(
               onPressed: _isAdjusting ? null : _showAdjustPlanSheet,
-              backgroundColor: AppTheme.primaryGreen,
-              foregroundColor: Colors.white,
+              backgroundColor: AppTheme.goldSurface,
+              foregroundColor: AppTheme.brightGold,
+              shape: const StadiumBorder(
+                side: BorderSide(color: AppTheme.deepGold),
+              ),
               elevation: 4,
               icon: _isAdjusting
                   ? const SizedBox(
@@ -379,64 +663,117 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
                 style: const TextStyle(fontWeight: FontWeight.w800),
               ),
             ),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 110),
-          children: [
-            if (loading)
-              const Padding(
-                padding: EdgeInsets.only(top: 140),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (error != null)
-              _Info(title: 'Could not load Training Plan', text: error!)
-            else if (plan == null)
-              _EmptyTrainingPlan(
-                generating: _isGenerating,
-                onGenerate: _generateTrainingPlan,
-              )
-            else ...[
-              _PlanSummary(plan: plan!),
-              const SizedBox(height: 20),
-              if (days.isNotEmpty) ...[
-                const Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'YOUR TRAINING WEEK',
-                        style: TextStyle(
-                          color: AppTheme.textPrimary,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: .8,
+      body: DesktopReadable(
+        child: RefreshIndicator(
+          onRefresh: _refreshAll,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 110),
+            children: [
+              if (loading)
+                const Padding(
+                  padding: EdgeInsets.only(top: 140),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (error != null)
+                _Info(
+                  title: 'Could not load Training Plan',
+                  text: error!,
+                  actionLabel: plan == null ? 'Try Again' : 'Reload Plan',
+                  onAction: plan == null ? _generateTrainingPlan : _load,
+                )
+              else if (plan == null)
+                _EmptyTrainingPlan(
+                  generating: _isGenerating,
+                  onGenerate: _generateTrainingPlan,
+                )
+              else ...[
+                if (_catalogRepairRequired) ...[
+                  _Info(
+                    title: 'Training Plan needs a catalog upgrade',
+                    text:
+                        '$_rejectedExerciseCount exercise'
+                        '${_rejectedExerciseCount == 1 ? '' : 's'} still need '
+                        'reviewed anatomy artwork. The rest of your saved plan '
+                        'is available while those exercises are rebuilt.',
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    key: const Key('training-plan-catalog-upgrade'),
+                    onPressed: _isAdjusting ? null : _repairTrainingPlanCatalog,
+                    icon: _isAdjusting
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppTheme.textOnDark,
+                            ),
+                          )
+                        : const Icon(Icons.auto_fix_high_rounded),
+                    label: Text(
+                      _isAdjusting
+                          ? 'Upgrading Training Plan...'
+                          : 'Rebuild Missing Exercises',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(58),
+                      backgroundColor: AppTheme.goldSurface,
+                      foregroundColor: AppTheme.brightGold,
+                      disabledBackgroundColor: AppTheme.goldSurface,
+                      disabledForegroundColor: AppTheme.brightGold,
+                      side: const BorderSide(color: AppTheme.deepGold),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                ],
+                _PlanSummary(plan: plan!),
+                const SizedBox(height: 20),
+                if (days.isNotEmpty) ...[
+                  const Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'YOUR TRAINING WEEK',
+                          style: TextStyle(
+                            color: AppTheme.textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: .8,
+                          ),
                         ),
                       ),
-                    ),
-                    Text(
-                      'Select a day',
-                      style: TextStyle(
-                        color: AppTheme.textSecondary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
+                      Text(
+                        'Select a day',
+                        style: TextStyle(
+                          color: AppTheme.textSecondary,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                _DaySelector(
-                  days: days,
-                  selectedIndex: selectedDayIndex,
-                  onSelected: (index) {
-                    setState(() => selectedDayIndex = index);
-                  },
-                ),
-                const SizedBox(height: 16),
-                _TrainingDayCard(day: days[selectedDayIndex]),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  _DaySelector(
+                    days: days,
+                    selectedIndex: selectedDayIndex,
+                    onSelected: (index) {
+                      setState(() => selectedDayIndex = index);
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  _TrainingDayCard(day: days[selectedDayIndex]),
+                ],
               ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -647,8 +984,9 @@ class _AdjustPlanSheetState extends State<_AdjustPlanSheet> {
                       child: FilledButton(
                         onPressed: _canSubmit ? _submit : null,
                         style: FilledButton.styleFrom(
-                          backgroundColor: AppTheme.primaryGreen,
-                          foregroundColor: Colors.white,
+                          backgroundColor: AppTheme.goldSurface,
+                          foregroundColor: AppTheme.brightGold,
+                          side: const BorderSide(color: AppTheme.deepGold),
                           minimumSize: const Size.fromHeight(52),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(16),
@@ -941,8 +1279,12 @@ class _PlanSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final goal = plan['goal']?.toString() ?? 'Personalized Training';
-    final level = plan['experience_level']?.toString() ?? 'Personalized';
+    final goal = _humanizePlanValue(
+      plan['goal']?.toString() ?? 'Personalized Training',
+    );
+    final level = _humanizePlanValue(
+      plan['experience_level']?.toString() ?? 'Personalized',
+    );
     final weeks = (plan['cycle_weeks'] as num?)?.toInt() ?? 0;
 
     return _Panel(
@@ -1076,7 +1418,7 @@ class _DaySelector extends StatelessWidget {
                         const SizedBox(height: 3),
                         Text(
                           focus,
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
                           style: TextStyle(
@@ -1084,6 +1426,7 @@ class _DaySelector extends StatelessWidget {
                                 ? Colors.white.withValues(alpha: .82)
                                 : AppTheme.textSecondary,
                             fontSize: 9.5,
+                            height: 1.15,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -1342,6 +1685,213 @@ class _TrainingDayCard extends StatelessWidget {
   }
 }
 
+class _ExerciseLibrarySheet extends StatefulWidget {
+  const _ExerciseLibrarySheet({required this.exercises});
+
+  final List<CanonicalExercise> exercises;
+
+  @override
+  State<_ExerciseLibrarySheet> createState() => _ExerciseLibrarySheetState();
+}
+
+class _ExerciseLibrarySheetState extends State<_ExerciseLibrarySheet> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _query.trim().toLowerCase();
+    final visible = widget.exercises
+        .where((exercise) {
+          if (query.isEmpty) return true;
+          return exercise.displayName.toLowerCase().contains(query) ||
+              exercise.slug.toLowerCase().contains(query) ||
+              exercise.aliases.any(
+                (alias) => alias.toLowerCase().contains(query),
+              );
+        })
+        .toList(growable: false);
+
+    return SafeArea(
+      child: FractionallySizedBox(
+        heightFactor: .92,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Exercise Library',
+                          style: TextStyle(
+                            color: AppTheme.textPrimary,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '${widget.exercises.length} exercises',
+                        style: const TextStyle(
+                          color: AppTheme.textSecondary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const Key('exercise-library-search'),
+                    onChanged: (value) => setState(() => _query = value),
+                    decoration: const InputDecoration(
+                      hintText: 'Search by name, slug, or alias',
+                      prefixIcon: Icon(Icons.search_rounded),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView.separated(
+                key: const Key('exercise-library-list'),
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                itemCount: visible.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                itemBuilder: (context, index) {
+                  final exercise = visible[index];
+                  final anatomy = ExerciseAnatomyService.resolveTrainingArtwork(
+                    canonicalId: exercise.canonicalId,
+                    asset: exercise.maleAnatomyAsset,
+                    status: exercise.maleAnatomyStatus,
+                  );
+                  return _ExerciseLibraryTile(
+                    exercise: exercise,
+                    anatomyAsset: anatomy,
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ExerciseLibraryTile extends StatelessWidget {
+  const _ExerciseLibraryTile({
+    required this.exercise,
+    required this.anatomyAsset,
+  });
+
+  final CanonicalExercise exercise;
+  final String? anatomyAsset;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppTheme.card,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ExerciseDetailScreen(
+                exercise: <String, dynamic>{
+                  'exercise_id': exercise.canonicalId,
+                  'exercise_name': exercise.displayName,
+                  'canonical_exercise_name': exercise.displayName,
+                  'primary_muscles': exercise.primaryMuscles,
+                  'secondary_muscles': exercise.secondaryMuscles,
+                  'resolved_anatomy_asset': anatomyAsset,
+                  'video_url': exercise.videoAsset,
+                },
+              ),
+            ),
+          );
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Container(
+                width: 76,
+                height: 76,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: AppTheme.background,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppTheme.border),
+                ),
+                child: anatomyAsset == null
+                    ? const Icon(
+                        Icons.access_time_rounded,
+                        color: AppTheme.textSecondary,
+                      )
+                    : Image.asset(
+                        anatomyAsset!,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) => const Icon(
+                          Icons.access_time_rounded,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      exercise.displayName,
+                      style: const TextStyle(
+                        color: AppTheme.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      exercise.slug,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 11,
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    Text(
+                      anatomyAsset == null
+                          ? 'Anatomy coming soon'
+                          : 'Anatomy available',
+                      style: TextStyle(
+                        color: anatomyAsset == null
+                            ? AppTheme.textSecondary
+                            : AppTheme.primaryGreen,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: AppTheme.textSecondary,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ExerciseCard extends StatelessWidget {
   final int number;
   final Map<String, dynamic> exercise;
@@ -1350,7 +1900,11 @@ class _ExerciseCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = exercise['exercise_name']?.toString() ?? 'Exercise';
+    final name =
+        exercise['canonical_exercise_name']?.toString().trim().isNotEmpty ==
+            true
+        ? exercise['canonical_exercise_name'].toString()
+        : exercise['exercise_name']?.toString() ?? 'Exercise';
     final sets = (exercise['sets'] as num?)?.toInt() ?? 0;
     final reps = exercise['reps']?.toString() ?? '';
     final restSeconds = (exercise['rest_seconds'] as num?)?.toInt();
@@ -1384,44 +1938,25 @@ class _ExerciseCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Container(
-              width: 62,
-              height: 62,
-              decoration: BoxDecoration(
-                color: AppTheme.background,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppTheme.border),
+            if (anatomyAsset != null) ...[
+              Container(
+                width: 86,
+                height: 86,
+                decoration: BoxDecoration(
+                  color: AppTheme.background,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppTheme.border),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Image.asset(
+                  anatomyAsset,
+                  fit: BoxFit.cover,
+                  alignment: Alignment.topCenter,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
               ),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(13),
-                    child: anatomyAsset != null
-                        ? Image.asset(
-                            anatomyAsset,
-                            fit: BoxFit.cover,
-                            alignment: Alignment.topCenter,
-                            errorBuilder: (_, _, _) => const Center(
-                              child: Icon(
-                                Icons.accessibility_new_rounded,
-                                color: AppTheme.primaryGreen,
-                                size: 30,
-                              ),
-                            ),
-                          )
-                        : const Center(
-                            child: Icon(
-                              Icons.accessibility_new_rounded,
-                              color: AppTheme.primaryGreen,
-                              size: 30,
-                            ),
-                          ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 13),
+              const SizedBox(width: 13),
+            ],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1434,6 +1969,19 @@ class _ExerciseCard extends StatelessWidget {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
+                  if (exercise['library_matched'] == true) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      anatomyAsset == null
+                          ? 'Matched to exercise catalog'
+                          : 'Catalog anatomy available',
+                      style: const TextStyle(
+                        color: AppTheme.primaryGreen,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 5),
                   Text(
                     '$sets sets × $reps reps'
@@ -1544,7 +2092,11 @@ class ExerciseDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = exercise['exercise_name']?.toString() ?? 'Exercise';
+    final name =
+        exercise['canonical_exercise_name']?.toString().trim().isNotEmpty ==
+            true
+        ? exercise['canonical_exercise_name'].toString()
+        : exercise['exercise_name']?.toString() ?? 'Exercise';
     final sets = (exercise['sets'] as num?)?.toInt() ?? 0;
     final reps = exercise['reps']?.toString() ?? '';
     final restSeconds = (exercise['rest_seconds'] as num?)?.toInt();
@@ -1851,14 +2403,11 @@ class _MusclesTab extends StatelessWidget {
                   child: Image.asset(
                     anatomyAsset!,
                     fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => _FallbackBodyMaps(
-                      primary: primary,
-                      secondary: secondary,
-                    ),
+                    errorBuilder: (_, _, _) => const _NoCanonicalAnatomy(),
                   ),
                 )
               else
-                _FallbackBodyMaps(primary: primary, secondary: secondary),
+                const _NoCanonicalAnatomy(),
               const SizedBox(height: 16),
               _MuscleLegend(primary: primary, secondary: secondary),
             ],
@@ -1869,216 +2418,25 @@ class _MusclesTab extends StatelessWidget {
   }
 }
 
-class _FallbackBodyMaps extends StatelessWidget {
-  final List<String> primary;
-  final List<String> secondary;
-
-  const _FallbackBodyMaps({required this.primary, required this.secondary});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: _BodyMapCard(
-            label: 'Front',
-            isBack: false,
-            primary: primary,
-            secondary: secondary,
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _BodyMapCard(
-            label: 'Back',
-            isBack: true,
-            primary: primary,
-            secondary: secondary,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _BodyMapCard extends StatelessWidget {
-  final String label;
-  final bool isBack;
-  final List<String> primary;
-  final List<String> secondary;
-
-  const _BodyMapCard({
-    required this.label,
-    required this.isBack,
-    required this.primary,
-    required this.secondary,
-  });
+class _NoCanonicalAnatomy extends StatelessWidget {
+  const _NoCanonicalAnatomy();
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 300,
-      padding: const EdgeInsets.all(10),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
       decoration: BoxDecoration(
         color: AppTheme.background,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppTheme.border),
       ),
-      child: Column(
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              color: AppTheme.textSecondary,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: CustomPaint(
-              painter: _BodyMapPainter(
-                isBack: isBack,
-                primary: primary,
-                secondary: secondary,
-              ),
-              child: const SizedBox.expand(),
-            ),
-          ),
-        ],
+      child: const Text(
+        'Anatomy coming soon',
+        textAlign: TextAlign.center,
+        style: TextStyle(color: AppTheme.textSecondary, height: 1.4),
       ),
     );
-  }
-}
-
-class _BodyMapPainter extends CustomPainter {
-  final bool isBack;
-  final List<String> primary;
-  final List<String> secondary;
-
-  _BodyMapPainter({
-    required this.isBack,
-    required this.primary,
-    required this.secondary,
-  });
-
-  bool _contains(List<String> muscles, List<String> needles) {
-    final text = muscles.join(' ').toLowerCase();
-    return needles.any((n) => text.contains(n));
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
-    final base = Paint()..color = AppTheme.textSecondary.withValues(alpha: .28);
-    final primaryPaint = Paint()..color = AppTheme.primaryGreen;
-    final secondaryPaint = Paint()
-      ..color = AppTheme.primaryGreen.withValues(alpha: .45);
-
-    Paint musclePaint(List<String> names) {
-      if (_contains(primary, names)) return primaryPaint;
-      if (_contains(secondary, names)) return secondaryPaint;
-      return base;
-    }
-
-    // Head
-    canvas.drawCircle(Offset(cx, 24), 16, base);
-
-    // Torso
-    final torso = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: Offset(cx, 92), width: 62, height: 104),
-      const Radius.circular(24),
-    );
-    canvas.drawRRect(torso, base);
-
-    // Chest / upper back
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(cx, 69), width: 57, height: 37),
-      musclePaint(
-        isBack
-            ? ['back', 'lat', 'trapezius', 'trap', 'rhomboid']
-            : ['chest', 'pectoral', 'pec'],
-      ),
-    );
-
-    // Core
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(cx, 108), width: 31, height: 48),
-        const Radius.circular(12),
-      ),
-      musclePaint(['core', 'ab', 'oblique']),
-    );
-
-    // Shoulders
-    for (final dx in [-39.0, 39.0]) {
-      canvas.drawCircle(
-        Offset(cx + dx, 62),
-        13,
-        musclePaint(['shoulder', 'deltoid', 'delt']),
-      );
-    }
-
-    // Arms
-    for (final side in [-1.0, 1.0]) {
-      final x = cx + side * 48;
-
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(center: Offset(x, 99), width: 17, height: 58),
-          const Radius.circular(9),
-        ),
-        musclePaint(isBack ? ['tricep', 'arm'] : ['bicep', 'tricep', 'arm']),
-      );
-
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(
-            center: Offset(cx + side * 55, 149),
-            width: 14,
-            height: 50,
-          ),
-          const Radius.circular(8),
-        ),
-        musclePaint(['forearm']),
-      );
-    }
-
-    // Glutes / hips
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(cx, 148), width: 57, height: 35),
-      musclePaint(['glute', 'hip']),
-    );
-
-    // Legs
-    for (final side in [-1.0, 1.0]) {
-      final x = cx + side * 19;
-
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(center: Offset(x, 189), width: 25, height: 74),
-          const Radius.circular(12),
-        ),
-        musclePaint(
-          isBack ? ['hamstring', 'glute', 'leg'] : ['quad', 'quadricep', 'leg'],
-        ),
-      );
-
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(center: Offset(x, 248), width: 18, height: 52),
-          const Radius.circular(10),
-        ),
-        musclePaint(['calf', 'calves']),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _BodyMapPainter oldDelegate) {
-    return oldDelegate.isBack != isBack ||
-        oldDelegate.primary.join('|') != primary.join('|') ||
-        oldDelegate.secondary.join('|') != secondary.join('|');
   }
 }
 
@@ -2429,8 +2787,9 @@ class _EmptyTrainingPlan extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.w800),
               ),
               style: FilledButton.styleFrom(
-                backgroundColor: AppTheme.primaryGreen,
-                foregroundColor: Colors.white,
+                backgroundColor: AppTheme.goldSurface,
+                foregroundColor: AppTheme.brightGold,
+                side: const BorderSide(color: AppTheme.deepGold),
                 minimumSize: const Size.fromHeight(54),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
@@ -2447,8 +2806,15 @@ class _EmptyTrainingPlan extends StatelessWidget {
 class _Info extends StatelessWidget {
   final String title;
   final String text;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
-  const _Info({required this.title, required this.text});
+  const _Info({
+    required this.title,
+    required this.text,
+    this.actionLabel,
+    this.onAction,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -2481,6 +2847,35 @@ class _Info extends StatelessWidget {
                 color: AppTheme.textSecondary,
               ),
             ),
+            if (actionLabel != null) ...[
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                key: const Key('training-plan-retry'),
+                onPressed: onAction,
+                icon: onAction == null
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppTheme.textOnDark,
+                        ),
+                      )
+                    : const Icon(Icons.refresh_rounded),
+                label: Text(actionLabel!),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppTheme.goldSurface,
+                  foregroundColor: AppTheme.brightGold,
+                  disabledBackgroundColor: AppTheme.goldSurface,
+                  disabledForegroundColor: AppTheme.brightGold,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 16,
+                  ),
+                  side: const BorderSide(color: AppTheme.deepGold),
+                ),
+              ),
+            ],
           ],
         ),
       ),

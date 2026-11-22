@@ -51,6 +51,7 @@ flutter:
     - assets/anatomy/
     - assets/anatomy_svg/
     - assets/exercises/anatomy/
+    - assets/exercises/anatomy/male/
     - assets/data/exercise_library/
     - assets/nutrition/foods/
     - assets/nutrition/recipes/

@@ -12,8 +12,11 @@ class ExerciseCatalogRepository {
 
   ExerciseCatalogRepository(this._loadText);
 
+  void invalidate() => _cache = null;
+
   Future<List<CanonicalExercise>> load({bool refresh = false}) async {
-    if (!refresh && _cache != null) return _cache!;
+    if (refresh) invalidate();
+    if (_cache != null) return _cache!;
     final decoded = jsonDecode(await _loadText(assetPath));
     if (decoded is! Map<String, dynamic> || decoded['exercises'] is! List) {
       throw const FormatException('Invalid canonical exercise catalog.');

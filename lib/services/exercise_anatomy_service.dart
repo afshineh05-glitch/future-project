@@ -1,25 +1,7 @@
 enum ExerciseAnatomyProfile { male, female }
 
 class ExerciseAnatomyService {
-  static const Map<String, String> _legacyMaleAssets = <String, String>{
-    'barbell bench press': 'assets/exercises/anatomy/barbell_bench_press.png',
-    'barbell bent-over row':
-        'assets/exercises/anatomy/barbell_bent_over_row.png',
-    'barbell bent over row':
-        'assets/exercises/anatomy/barbell_bent_over_row.png',
-    'barbell squat': 'assets/exercises/anatomy/barbell_back_squat.png',
-    'forward lunge': 'assets/exercises/anatomy/forward_lunge.png',
-    'medicine ball chest pass (explosive)':
-        'assets/exercises/anatomy/medicine_ball_chest_pass_explosive.png',
-    'medicine ball chest pass':
-        'assets/exercises/anatomy/medicine_ball_chest_pass_explosive.png',
-    'weighted pull-up': 'assets/exercises/anatomy/weighted_pull_up.png',
-    'weighted pull up': 'assets/exercises/anatomy/weighted_pull_up.png',
-    'incline dumbbell press':
-        'assets/exercises/anatomy/incline_dumbbell_press.png',
-    'face pulls': 'assets/exercises/anatomy/face_pulls.png',
-    'face pull': 'assets/exercises/anatomy/face_pulls.png',
-  };
+  static final RegExp _canonicalIdPattern = RegExp(r'^mu_ex_[a-z0-9_]+$');
 
   static ExerciseAnatomyProfile? profileFromFoundationValue(dynamic value) {
     return switch (value?.toString().trim().toLowerCase()) {
@@ -33,7 +15,6 @@ class ExerciseAnatomyService {
     required ExerciseAnatomyProfile? profile,
     String? maleAsset,
     String? femaleAsset,
-    String? legacyExerciseName,
   }) {
     if (profile == null) return null;
     if (profile == ExerciseAnatomyProfile.female) {
@@ -41,8 +22,7 @@ class ExerciseAnatomyService {
       return asset == null || asset.isEmpty ? null : asset;
     }
     final asset = maleAsset?.trim();
-    if (asset != null && asset.isNotEmpty) return asset;
-    return legacyMaleAssetFor(legacyExerciseName ?? '');
+    return asset == null || asset.isEmpty ? null : asset;
   }
 
   static String? resolveApproved({
@@ -51,32 +31,42 @@ class ExerciseAnatomyService {
     String? maleStatus,
     String? femaleAsset,
     String? femaleStatus,
-    String? legacyExerciseName,
   }) {
-    final approvedMale = maleStatus?.startsWith('approved') == true
-        ? maleAsset
+    if (profile == null) return null;
+    final asset = profile == ExerciseAnatomyProfile.male
+        ? maleAsset?.trim()
+        : femaleAsset?.trim();
+    final status = profile == ExerciseAnatomyProfile.male
+        ? maleStatus
+        : femaleStatus;
+    final folder = profile.name;
+    final isProductionAsset =
+        asset != null &&
+        RegExp(
+          '^assets/exercises/anatomy/$folder/mu_ex_[a-z0-9_]+[.]png\$',
+        ).hasMatch(asset);
+    return status?.startsWith('approved') == true && isProductionAsset
+        ? asset
         : null;
-    final approvedFemale = femaleStatus?.startsWith('approved') == true
-        ? femaleAsset
-        : null;
-    return resolve(
-      profile: profile,
-      maleAsset: approvedMale,
-      femaleAsset: approvedFemale,
-      legacyExerciseName: legacyExerciseName,
-    );
   }
 
-  static String? legacyMaleAssetFor(String exerciseName) {
-    final String normalized = exerciseName.trim().toLowerCase().replaceAll(
-      RegExp(r'\s+'),
-      ' ',
-    );
+  /// Resolves the new canonical artwork used by My Training.
+  ///
+  /// Training artwork describes the exercise, rather than the signed-in
+  /// user's body. It therefore uses the reviewed male production set until a
+  /// complete reviewed female set exists. Legacy, non-canonical anatomy paths
+  /// are deliberately rejected.
+  static String? resolveTrainingArtwork({
+    required String canonicalId,
+    String? asset,
+    String? status,
+  }) {
+    final normalizedId = canonicalId.trim();
+    if (!_canonicalIdPattern.hasMatch(normalizedId)) return null;
 
-    return _legacyMaleAssets[normalized];
+    final expectedPath = 'assets/exercises/anatomy/male/$normalizedId.png';
+    return status == 'approved' && asset?.trim() == expectedPath
+        ? expectedPath
+        : null;
   }
-
-  @Deprecated('Use resolve with an explicit anatomy profile.')
-  static String? assetFor(String exerciseName) =>
-      legacyMaleAssetFor(exerciseName);
 }
