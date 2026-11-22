@@ -93,8 +93,7 @@ void main() {
         (job) =>
             job.templateId == AnatomyProductionService.maleTemplateId &&
             job.templatePath == AnatomyProductionService.maleTemplatePath &&
-            job.templateSha256 ==
-                AnatomyProductionService.maleTemplateSha256,
+            job.templateSha256 == AnatomyProductionService.maleTemplateSha256,
       ),
       isTrue,
     );
@@ -168,7 +167,10 @@ void main() {
 
   test('failed validation reasons can never be blank', () {
     expect(service.validationFailureReason(null), isNotEmpty);
-    expect(service.validationFailureReason(<String, Object?>{'valid': false}), isNotEmpty);
+    expect(
+      service.validationFailureReason(<String, Object?>{'valid': false}),
+      isNotEmpty,
+    );
     expect(
       service.validationFailureReason(<String, Object?>{
         'valid': false,
@@ -185,7 +187,6 @@ void main() {
         profile: ExerciseAnatomyProfile.female,
         maleAsset: 'assets/exercises/anatomy/male/example.png',
         femaleAsset: null,
-        legacyExerciseName: 'Barbell Bench Press',
       ),
       isNull,
     );
@@ -199,7 +200,49 @@ void main() {
         maleStatus: 'pending_review',
         femaleAsset: null,
         femaleStatus: 'pending_generation',
-        legacyExerciseName: 'Unknown exercise',
+      ),
+      isNull,
+    );
+  });
+
+  test('approved runtime anatomy only accepts canonical production paths', () {
+    expect(
+      ExerciseAnatomyService.resolveApproved(
+        profile: ExerciseAnatomyProfile.male,
+        maleAsset:
+            'assets/exercises/anatomy/male/mu_ex_barbell_bench_press.png',
+        maleStatus: 'approved',
+        femaleAsset: null,
+        femaleStatus: 'pending_generation',
+      ),
+      'assets/exercises/anatomy/male/mu_ex_barbell_bench_press.png',
+    );
+    expect(
+      ExerciseAnatomyService.resolveApproved(
+        profile: ExerciseAnatomyProfile.male,
+        maleAsset: 'assets/exercises/anatomy/barbell_bench_press.png',
+        maleStatus: 'approved_existing',
+        femaleAsset: null,
+        femaleStatus: 'pending_generation',
+      ),
+      isNull,
+    );
+  });
+
+  test('My Training only accepts reviewed canonical 412-list artwork', () {
+    expect(
+      ExerciseAnatomyService.resolveTrainingArtwork(
+        canonicalId: 'mu_ex_barbell_bench_press',
+        asset: 'assets/exercises/anatomy/male/mu_ex_barbell_bench_press.png',
+        status: 'approved',
+      ),
+      'assets/exercises/anatomy/male/mu_ex_barbell_bench_press.png',
+    );
+    expect(
+      ExerciseAnatomyService.resolveTrainingArtwork(
+        canonicalId: 'mu_ex_barbell_bench_press',
+        asset: 'assets/exercises/anatomy/barbell_bench_press.png',
+        status: 'approved_existing',
       ),
       isNull,
     );

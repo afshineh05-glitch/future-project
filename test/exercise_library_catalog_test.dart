@@ -67,6 +67,21 @@ void main() {
     expect(loads, 3);
   });
 
+  test('catalog repository rejects duplicate identities', () async {
+    const duplicateCatalog = '''
+      {"exercises":[
+        {"canonical_id":"mu_ex_duplicate","slug":"duplicate"},
+        {"canonical_id":"mu_ex_duplicate","slug":"duplicate-two"}
+      ]}
+    ''';
+    final repository = ExerciseCatalogRepository((_) async => duplicateCatalog);
+
+    await expectLater(
+      repository.load(refresh: true),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
   test('Training screen keeps plan and full library as separate surfaces', () {
     final source = File(
       'lib/screens/training_plan_screen.dart',
@@ -77,6 +92,7 @@ void main() {
     expect(source, contains('Anatomy coming soon'));
     expect(source, contains('resolveTrainingArtwork'));
     expect(source, contains('refresh: true'));
+    expect(source, contains('clearLiveImages'));
     expect(source, isNot(contains('Hide those rows and request plan repair')));
   });
 }

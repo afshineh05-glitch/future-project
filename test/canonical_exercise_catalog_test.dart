@@ -11,6 +11,7 @@ import 'package:future_project/services/exercise_catalog_validation_service.dart
 import 'package:future_project/services/exercise_name_normalizer.dart';
 import 'package:future_project/services/licensed_video_matcher.dart';
 import 'package:future_project/services/muscle_taxonomy.dart';
+import 'package:future_project/services/training_anatomy_repair_service.dart';
 
 void main() {
   late String catalogText;
@@ -33,6 +34,93 @@ void main() {
   test('catalog parses and contains exactly 412 records', () {
     expect(exercises, hasLength(412));
     expect(exercises.every((item) => item.sourceName.isNotEmpty), isTrue);
+  });
+
+  test('Training Plan server allowlist stays synced with all 412 IDs', () {
+    final source = File(
+      'supabase/functions/generate-training-plan/canonical-exercise-catalog.ts',
+    ).readAsStringSync();
+    final serverIds = RegExp(
+      r"\{ id: '([^']+)', name:",
+    ).allMatches(source).map((match) => match.group(1)!).toSet();
+    expect(serverIds, exercises.map((item) => item.canonicalId).toSet());
+    expect(serverIds, hasLength(412));
+  });
+
+  test('server anatomy metadata stays synced without limiting generation', () {
+    final source = File(
+      'supabase/functions/generate-training-plan/canonical-exercise-catalog.ts',
+    ).readAsStringSync();
+    final serverAnatomyIds = RegExp(
+      r"\{ id: '([^']+)', name: .* anatomyReady: true \},",
+    ).allMatches(source).map((match) => match.group(1)!).toSet();
+    final catalogAnatomyIds = exercises
+        .where(
+          (item) =>
+              item.maleAnatomyStatus == 'approved' &&
+              item.maleAnatomyAsset != null,
+        )
+        .map((item) => item.canonicalId)
+        .toSet();
+
+    expect(serverAnatomyIds, catalogAnatomyIds);
+    expect(serverAnatomyIds, hasLength(172));
+
+    final generator = File(
+      'supabase/functions/generate-training-plan/index.ts',
+    ).readAsStringSync();
+    expect(
+      generator,
+      contains('const TRAINING_EXERCISES = CANONICAL_EXERCISES;'),
+    );
+    expect(generator, isNot(contains('.filter((item) => item.anatomyReady)')));
+  });
+
+  test('every selectable pending exercise has an anatomy-ready equivalent', () {
+    final pending = exercises.where(
+      (exercise) =>
+          exercise.isCoachSelectable &&
+          !TrainingAnatomyRepairService.hasReviewedArtwork(exercise),
+    );
+
+    for (final source in pending) {
+      final replacement = TrainingAnatomyRepairService.bestReplacement(
+        source: source,
+        library: exercises,
+      );
+      expect(replacement, isNotNull, reason: source.canonicalId);
+      expect(
+        TrainingAnatomyRepairService.hasReviewedArtwork(replacement!),
+        isTrue,
+        reason: source.canonicalId,
+      );
+      final preservesIntent =
+          source.primaryMuscles.toSet().intersection(<String>{
+            ...replacement.primaryMuscles,
+            ...replacement.secondaryMuscles,
+          }).isNotEmpty ||
+          (source.movementPattern != null &&
+              source.movementPattern == replacement.movementPattern);
+      expect(preservesIntent, isTrue, reason: source.canonicalId);
+    }
+  });
+
+  test('legacy plan rows can be repaired from saved muscle tags', () {
+    final replacement = TrainingAnatomyRepairService.bestReplacementForMuscles(
+      primaryMuscles: const <String>['chest'],
+      secondaryMuscles: const <String>['triceps'],
+      library: exercises,
+    );
+
+    expect(replacement, isNotNull);
+    expect(
+      TrainingAnatomyRepairService.hasReviewedArtwork(replacement!),
+      isTrue,
+    );
+    expect(<String>{
+      ...replacement.primaryMuscles,
+      ...replacement.secondaryMuscles,
+    }, contains('chest'));
   });
 
   test('stable IDs and normalized identities are unique', () {
@@ -134,24 +222,14 @@ void main() {
     );
   });
 
-  test('nullable asset fields and existing anatomy fallback are supported', () {
+  test('nullable asset fields do not fall back to legacy anatomy', () {
     final pending = exercises.firstWhere(
       (item) => item.maleAnatomyAsset == null,
     );
     expect(pending.videoAsset, isNull);
     expect(pending.videoStatus, 'pending_license');
     expect(
-      ExerciseAnatomyService.resolve(
-        profile: ExerciseAnatomyProfile.male,
-        legacyExerciseName: 'Barbell Bench Press',
-      ),
-      isNotNull,
-    );
-    expect(
-      ExerciseAnatomyService.resolve(
-        profile: ExerciseAnatomyProfile.male,
-        legacyExerciseName: 'Unknown Exercise',
-      ),
+      ExerciseAnatomyService.resolve(profile: ExerciseAnatomyProfile.male),
       isNull,
     );
   });
@@ -168,9 +246,13 @@ void main() {
         exercises.every((item) => item.femaleAnatomyStatus.isNotEmpty),
         isTrue,
       );
+      final publishedMaleAssets = Directory('assets/exercises/anatomy/male')
+          .listSync()
+          .whereType<File>()
+          .where((file) => file.path.endsWith('.png'));
       expect(
         exercises.where((item) => item.maleAnatomyAsset != null),
-        hasLength(172),
+        hasLength(publishedMaleAssets.length),
       );
       expect(
         exercises.where((item) => item.femaleAnatomyAsset != null),
@@ -211,7 +293,6 @@ void main() {
         profile: null,
         maleAsset: maleAsset,
         femaleAsset: femaleAsset,
-        legacyExerciseName: 'Barbell Bench Press',
       ),
       isNull,
     );
@@ -432,7 +513,7 @@ void main() {
     expect(exercises.map((item) => item.sourceName).toSet(), hasLength(412));
     expect(
       exercises.where((item) => item.maleAnatomyAsset != null),
-      hasLength(172 /* approved male anatomy */),
+      hasLength(172),
     );
     expect(exercises.where((item) => item.femaleAnatomyAsset != null), isEmpty);
     expect(exercises.where((item) => item.videoAsset != null), isEmpty);

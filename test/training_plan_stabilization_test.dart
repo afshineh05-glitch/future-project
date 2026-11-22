@@ -53,7 +53,11 @@ void main() {
         isNot(contains('Hide those rows and request plan repair')),
       );
       expect(backend, contains('const TRAINING_EXERCISES'));
-      expect(backend, contains('(item) => item.anatomyReady'));
+      expect(
+        backend,
+        contains('const TRAINING_EXERCISES = CANONICAL_EXERCISES;'),
+      );
+      expect(backend, isNot(contains('.filter((item) => item.anatomyReady)')));
     },
   );
 

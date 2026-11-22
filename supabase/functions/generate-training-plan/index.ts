@@ -1,4 +1,17 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { CANONICAL_EXERCISES } from "./canonical-exercise-catalog.ts";
+
+// Every canonical exercise is eligible for a personal plan. Anatomy readiness
+// is presentation metadata only: the client shows "Anatomy coming soon" when
+// a reviewed card is unavailable and never substitutes unrelated artwork.
+const TRAINING_EXERCISES = CANONICAL_EXERCISES;
+const CANONICAL_EXERCISE_IDS = TRAINING_EXERCISES.map((item) => item.id);
+const CANONICAL_EXERCISE_BY_ID = new Map(
+  TRAINING_EXERCISES.map((item) => [item.id, item.name]),
+);
+const CANONICAL_EXERCISE_OPTIONS = TRAINING_EXERCISES
+  .map((item) => `${item.id}: ${item.name}`)
+  .join("\n");
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -316,6 +329,12 @@ PROGRAM DESIGN:
 - weight_unit must be "lb" or "kg".
 - video_url must be null.
 
+EXERCISE CATALOG (STRICT):
+- Every exercise MUST use an exercise_id from the canonical catalog below.
+- Never invent, rename, approximate, or return an exercise outside this catalog.
+- Return the matching display name exactly as listed.
+${CANONICAL_EXERCISE_OPTIONS}
+
 MUSCLE DATA:
 For every exercise, return primary_muscles and secondary_muscles.
 Use ONLY these canonical IDs:
@@ -375,6 +394,12 @@ PROGRAMMING LOGIC:
 - Avoid unnecessary duplicate movement patterns.
 - Use exercise order deliberately to manage fatigue.
 
+EXERCISE CATALOG (STRICT):
+- Every exercise MUST use an exercise_id from the canonical catalog below.
+- Never invent, rename, approximate, or return an exercise outside this catalog.
+- Return the matching display name exactly as listed.
+${CANONICAL_EXERCISE_OPTIONS}
+
 MUSCLE DATA:
 Use ONLY these canonical IDs:
 chest, front_delts, side_delts, rear_delts, biceps, triceps, forearms, lats, upper_back, traps, lower_back, core, obliques, glutes, quads, hamstrings, adductors, hip_flexors, calves.
@@ -383,6 +408,10 @@ Return only the structured plan.
 `;
 
   const exerciseProperties = {
+    exercise_id: {
+      type: "string",
+      enum: CANONICAL_EXERCISE_IDS,
+    },
     exercise_name: {
       type: "string",
       minLength: 1,
@@ -490,6 +519,7 @@ Return only the structured plan.
           additionalProperties: false,
           properties: exerciseProperties,
           required: [
+            "exercise_id",
             "exercise_name",
             "sets",
             "reps",
@@ -588,6 +618,7 @@ Return only the structured plan.
   const response = await fetch(
     "https://api.openai.com/v1/responses",
     {
+      signal: AbortSignal.timeout(65_000),
       method: "POST",
       headers: {
         "Authorization": `Bearer ${apiKey}`,
@@ -1050,6 +1081,8 @@ Deno.serve(async (req) => {
                               .map((exercise: any) => ({
                                 exercise_name:
                                   exercise.exercise_name,
+                                exercise_id:
+                                  exercise.exercise_id,
                                 sets:
                                   exercise.sets,
                                 reps:
@@ -1147,6 +1180,18 @@ Deno.serve(async (req) => {
       );
     }
 
+    for (const day of generated.days) {
+      for (const exercise of Array.isArray(day?.exercises) ? day.exercises : []) {
+        const exerciseId = String(exercise?.exercise_id ?? "").trim();
+        const canonicalName = CANONICAL_EXERCISE_BY_ID.get(exerciseId);
+        if (!canonicalName) {
+          throw new Error(`Generated exercise is outside the canonical catalog: ${exerciseId || "missing id"}.`);
+        }
+        exercise.exercise_id = exerciseId;
+        exercise.exercise_name = canonicalName;
+      }
+    }
+
     const cycleStart =
       mode === "adjust" && existingPlan?.cycle_start
         ? String(existingPlan.cycle_start)
@@ -1163,39 +1208,6 @@ Deno.serve(async (req) => {
           );
 
     let planId: string | null = null;
-
-    const {
-      data: exerciseLibraryRows,
-      error: exerciseLibraryError,
-    } = await admin
-      .from("exercise_library")
-      .select("exercise_id, exercise_name")
-      .eq("is_active", true);
-
-    if (exerciseLibraryError) {
-      console.error(
-        "Exercise Library lookup error:",
-        exerciseLibraryError.message,
-      );
-    }
-
-    const exerciseIdByName = new Map<string, string>();
-
-    for (const item of exerciseLibraryRows ?? []) {
-      const normalizedName = normalizeExerciseName(
-        item.exercise_name,
-      );
-      const exerciseId = String(
-        item.exercise_id ?? "",
-      ).trim();
-
-      if (normalizedName && exerciseId) {
-        exerciseIdByName.set(
-          normalizedName,
-          exerciseId,
-        );
-      }
-    }
 
     try {
       const {
@@ -1316,16 +1328,11 @@ Deno.serve(async (req) => {
               training_day_id:
                 trainingDayId,
               exercise_name:
-                String(
-                  exercise.exercise_name ??
-                    "",
-                ).trim(),
+                CANONICAL_EXERCISE_BY_ID.get(
+                  String(exercise.exercise_id ?? "").trim(),
+                )!,
               exercise_id:
-                exerciseIdByName.get(
-                  normalizeExerciseName(
-                    exercise.exercise_name,
-                  ),
-                ) ?? null,
+                String(exercise.exercise_id).trim(),
               sets:
                 Number(
                   exercise.sets,

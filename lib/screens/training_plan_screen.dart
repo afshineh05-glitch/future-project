@@ -82,6 +82,12 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
     }
 
     try {
+      // Refresh the authoritative catalog before reading the personal plan.
+      // This keeps Exercise Library complete even when the user has no plan.
+      final List<CanonicalExercise> library = await _catalogRepository.load(
+        refresh: true,
+      );
+      _exerciseLibrary = List<CanonicalExercise>.unmodifiable(library);
       final p = await s
           .from('training_plans')
           .select(
@@ -100,11 +106,13 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
           plan = null;
           days = [];
           loading = false;
+          error = null;
           selectedDayIndex = 0;
           _catalogRepairRequired = false;
           _rejectedExerciseCount = 0;
           _unknownExerciseCount = 0;
           _anatomyRepairTargets = const [];
+          _exerciseLibrary = List.unmodifiable(library);
         });
         return;
       }
@@ -124,9 +132,6 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
           .order('day_number')
           .timeout(_loadTimeout);
 
-      final List<CanonicalExercise> library = await _catalogRepository.load(
-        refresh: true,
-      );
       final CanonicalExerciseResolver resolver = CanonicalExerciseResolver(
         library,
       );
@@ -270,7 +275,16 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
   }
 
   Future<void> _refreshAll() async {
+    if (mounted) {
+      setState(() {
+        loading = true;
+        error = null;
+      });
+    }
     _catalogRepository.invalidate();
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
     await _load();
   }
 

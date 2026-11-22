@@ -21,13 +21,21 @@ class ExerciseCatalogRepository {
     if (decoded is! Map<String, dynamic> || decoded['exercises'] is! List) {
       throw const FormatException('Invalid canonical exercise catalog.');
     }
-    _cache = (decoded['exercises'] as List)
+    final exercises = (decoded['exercises'] as List)
         .map(
           (value) => CanonicalExercise.fromJson(
             Map<String, dynamic>.from(value as Map),
           ),
         )
         .toList(growable: false);
+    final ids = exercises.map((item) => item.canonicalId).toSet();
+    final slugs = exercises.map((item) => item.slug).toSet();
+    if (ids.length != exercises.length || slugs.length != exercises.length) {
+      throw const FormatException(
+        'Canonical exercise catalog contains duplicate IDs or slugs.',
+      );
+    }
+    _cache = List<CanonicalExercise>.unmodifiable(exercises);
     return _cache!;
   }
 
