@@ -170,7 +170,7 @@ void main() {
       );
       expect(
         exercises.where((item) => item.maleAnatomyAsset != null),
-        hasLength(4),
+        hasLength(172),
       );
       expect(
         exercises.where((item) => item.femaleAnatomyAsset != null),
@@ -432,7 +432,7 @@ void main() {
     expect(exercises.map((item) => item.sourceName).toSet(), hasLength(412));
     expect(
       exercises.where((item) => item.maleAnatomyAsset != null),
-      hasLength(4),
+      hasLength(172),
     );
     expect(exercises.where((item) => item.femaleAnatomyAsset != null), isEmpty);
     expect(exercises.where((item) => item.videoAsset != null), isEmpty);
