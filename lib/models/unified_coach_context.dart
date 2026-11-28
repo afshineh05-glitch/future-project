@@ -1,3 +1,4 @@
+import 'package:future_project/models/proactive_coach.dart';
 import 'package:future_project/models/coach_daily_decision.dart';
 import 'package:future_project/models/recovery_context.dart';
 import 'package:future_project/models/weekly_coach_plan.dart';
@@ -29,6 +30,7 @@ class UnifiedCoachDataCoverage {
   final bool weeklyMissionAvailable;
   final bool wearableContextAvailable;
   final bool learnedPatternsAvailable;
+  final bool proactiveSignalAvailable;
 
   const UnifiedCoachDataCoverage({
     required this.userConditionAvailable,
@@ -37,6 +39,7 @@ class UnifiedCoachDataCoverage {
     required this.weeklyMissionAvailable,
     required this.wearableContextAvailable,
     this.learnedPatternsAvailable = false,
+    this.proactiveSignalAvailable = false,
   });
 }
 
@@ -54,6 +57,7 @@ class UnifiedCoachContext {
   final UnifiedCoachDataCoverage dataCoverage;
   final DateTime generatedAt;
   final List<BehaviorPattern> learnedPatterns;
+  final ProactiveCoachSignal? activeProactiveSignal;
 
   const UnifiedCoachContext({
     required this.localDate,
@@ -69,5 +73,6 @@ class UnifiedCoachContext {
     required this.dataCoverage,
     required this.generatedAt,
     this.learnedPatterns = const [],
+    this.activeProactiveSignal,
   });
 }

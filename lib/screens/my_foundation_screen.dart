@@ -1,4 +1,3 @@
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,10 +5,13 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:future_project/screens/dashboard_screen.dart';
+import 'package:future_project/services/measurement_completion_service.dart';
 import 'package:future_project/theme/app_theme.dart';
 
 class MyFoundationScreen extends StatefulWidget {
-  const MyFoundationScreen({super.key});
+  final int? initialStep;
+
+  const MyFoundationScreen({super.key, this.initialStep});
 
   @override
   State<MyFoundationScreen> createState() {
@@ -42,48 +44,34 @@ class _MyFoundationScreenState extends State<MyFoundationScreen> {
     'Your foundation is set. MuscleUp now has what it needs to personalize your journey.',
   ];
 
-  final GlobalKey<FormState> _aboutYouFormKey =
-      GlobalKey<FormState>();
+  final GlobalKey<FormState> _aboutYouFormKey = GlobalKey<FormState>();
 
-  final GlobalKey<FormState> _goalFormKey =
-      GlobalKey<FormState>();
+  final GlobalKey<FormState> _goalFormKey = GlobalKey<FormState>();
 
-  final TextEditingController _ageController =
-      TextEditingController();
+  final TextEditingController _ageController = TextEditingController();
 
-  final TextEditingController _heightCmController =
-      TextEditingController();
+  final TextEditingController _heightCmController = TextEditingController();
 
-  final TextEditingController _heightFeetController =
-      TextEditingController();
+  final TextEditingController _heightFeetController = TextEditingController();
 
-  final TextEditingController _heightInchesController =
-      TextEditingController();
+  final TextEditingController _heightInchesController = TextEditingController();
 
-  final TextEditingController _weightController =
-      TextEditingController();
+  final TextEditingController _weightController = TextEditingController();
 
-  final TextEditingController _targetWeightController =
-      TextEditingController();
+  final TextEditingController _targetWeightController = TextEditingController();
 
-  final TextEditingController _waistController =
-      TextEditingController();
+  final TextEditingController _waistController = TextEditingController();
 
-  final TextEditingController _chestController =
-      TextEditingController();
+  final TextEditingController _chestController = TextEditingController();
 
-  final TextEditingController _hipsController =
-      TextEditingController();
+  final TextEditingController _hipsController = TextEditingController();
 
-  final TextEditingController _armsController =
-      TextEditingController();
+  final TextEditingController _armsController = TextEditingController();
 
-  final TextEditingController _thighsController =
-      TextEditingController();
+  final TextEditingController _thighsController = TextEditingController();
 
-  final TextEditingController _neckController =
-      TextEditingController();
-String _measurementSystem = 'metric';
+  final TextEditingController _neckController = TextEditingController();
+  String _measurementSystem = 'metric';
   String? _selectedSex;
   String? _selectedGoal;
   String? _selectedBodyType;
@@ -108,6 +96,8 @@ String _measurementSystem = 'metric';
   bool _isSavingFoundation = false;
   bool _isLoadingFoundation = true;
   bool _viewingSavedFoundation = false;
+  bool _isSkippingMeasurements = false;
+  bool _measurementsSkipped = false;
 
   int _currentStep = 0;
 
@@ -170,9 +160,15 @@ String _measurementSystem = 'metric';
 
       setState(() {
         _isLoadingFoundation = false;
-        _viewingSavedFoundation = completed;
-        if (completed) {
+        _viewingSavedFoundation = completed && widget.initialStep == null;
+        if (widget.initialStep != null) {
+          _currentStep = widget.initialStep!.clamp(0, _totalSteps - 1);
+        } else if (completed) {
           _currentStep = _totalSteps - 1;
+        } else {
+          final int savedSection =
+              (row['current_section'] as num?)?.round() ?? 0;
+          _currentStep = savedSection.clamp(0, _totalSteps - 1);
         }
       });
     } catch (error) {
@@ -185,20 +181,13 @@ String _measurementSystem = 'metric';
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Could not load your saved Foundation: $error',
-          ),
-        ),
+        SnackBar(content: Text('Could not load your saved Foundation: $error')),
       );
     }
   }
 
-  void _hydrateFoundationFromDatabase(
-    Map<String, dynamic> row,
-  ) {
-    _measurementSystem =
-        (row['measurement_system'] as String?) ?? 'metric';
+  void _hydrateFoundationFromDatabase(Map<String, dynamic> row) {
+    _measurementSystem = (row['measurement_system'] as String?) ?? 'metric';
 
     _selectedSex = row['sex'] as String?;
     _selectedGoal = row['primary_goal'] as String?;
@@ -208,8 +197,7 @@ String _measurementSystem = 'metric';
 
     final double? heightCm = _asDouble(row['height_cm']);
     final double? weightKg = _asDouble(row['weight_kg']);
-    final double? targetWeightKg =
-        _asDouble(row['target_weight_kg']);
+    final double? targetWeightKg = _asDouble(row['target_weight_kg']);
 
     if (_measurementSystem == 'imperial') {
       if (heightCm != null) {
@@ -221,105 +209,59 @@ String _measurementSystem = 'metric';
       }
 
       if (weightKg != null) {
-        _weightController.text =
-            _trimDatabaseNumber(weightKg / 0.45359237);
+        _weightController.text = _trimDatabaseNumber(weightKg / 0.45359237);
       }
 
       if (targetWeightKg != null) {
-        _targetWeightController.text =
-            _trimDatabaseNumber(targetWeightKg / 0.45359237);
+        _targetWeightController.text = _trimDatabaseNumber(
+          targetWeightKg / 0.45359237,
+        );
       }
     } else {
       if (heightCm != null) {
-        _heightCmController.text =
-            _trimDatabaseNumber(heightCm);
+        _heightCmController.text = _trimDatabaseNumber(heightCm);
       }
 
       if (weightKg != null) {
-        _weightController.text =
-            _trimDatabaseNumber(weightKg);
+        _weightController.text = _trimDatabaseNumber(weightKg);
       }
 
       if (targetWeightKg != null) {
-        _targetWeightController.text =
-            _trimDatabaseNumber(targetWeightKg);
+        _targetWeightController.text = _trimDatabaseNumber(targetWeightKg);
       }
     }
 
-    _loadMeasurementController(
-      _waistController,
-      row['waist_cm'],
-    );
-    _loadMeasurementController(
-      _chestController,
-      row['chest_cm'],
-    );
-    _loadMeasurementController(
-      _hipsController,
-      row['hips_cm'],
-    );
-    _loadMeasurementController(
-      _armsController,
-      row['arm_cm'],
-    );
-    _loadMeasurementController(
-      _thighsController,
-      row['thigh_cm'],
-    );
-    _loadMeasurementController(
-      _neckController,
-      row['neck_cm'],
-    );
+    _loadMeasurementController(_waistController, row['waist_cm']);
+    _loadMeasurementController(_chestController, row['chest_cm']);
+    _loadMeasurementController(_hipsController, row['hips_cm']);
+    _loadMeasurementController(_armsController, row['arm_cm']);
+    _loadMeasurementController(_thighsController, row['thigh_cm']);
+    _loadMeasurementController(_neckController, row['neck_cm']);
 
-    final Map<String, dynamic> lifestyle =
-        _dynamicMap(row['lifestyle']);
+    final Map<String, dynamic> lifestyle = _dynamicMap(row['lifestyle']);
     _lifestyleAnswers
       ..clear()
       ..addAll(
-        lifestyle.map(
-          (key, value) => MapEntry(
-            key,
-            value?.toString() ?? '',
-          ),
-        )..removeWhere((key, value) => value.isEmpty),
+        lifestyle.map((key, value) => MapEntry(key, value?.toString() ?? ''))
+          ..removeWhere((key, value) => value.isEmpty),
       );
 
-    final Map<String, dynamic> nutrition =
-        _dynamicMap(row['nutrition']);
+    final Map<String, dynamic> nutrition = _dynamicMap(row['nutrition']);
     _nutritionAnswers
       ..clear()
       ..addAll(
-        nutrition.map(
-          (key, value) => MapEntry(
-            key,
-            value?.toString() ?? '',
-          ),
-        )..removeWhere((key, value) => value.isEmpty),
+        nutrition.map((key, value) => MapEntry(key, value?.toString() ?? ''))
+          ..removeWhere((key, value) => value.isEmpty),
       );
 
-    _replaceStringSet(
-      _selectedEquipment,
-      row['equipment'],
-    );
-    _replaceStringSet(
-      _selectedAllergies,
-      row['allergies'],
-    );
-    _replaceStringSet(
-      _selectedMeals,
-      row['meals'],
-    );
-    _replaceStringSet(
-      _selectedFoodsToAvoid,
-      row['foods_to_avoid'],
-    );
+    _replaceStringSet(_selectedEquipment, row['equipment']);
+    _replaceStringSet(_selectedAllergies, row['allergies']);
+    _replaceStringSet(_selectedMeals, row['meals']);
+    _replaceStringSet(_selectedFoodsToAvoid, row['foods_to_avoid']);
 
     final dynamic lifestyleInjuries = lifestyle['injuries'];
     if (lifestyleInjuries is List) {
-      _replaceStringSet(
-        _selectedInjuries,
-        lifestyleInjuries,
-      );
+      _replaceStringSet(_selectedInjuries, lifestyleInjuries);
     } else {
       final String? injuries = row['injuries'] as String?;
       _selectedInjuries.clear();
@@ -329,14 +271,14 @@ String _measurementSystem = 'metric';
       } else if (injuries != null &&
           injuries.isNotEmpty &&
           injuries != 'Not set') {
-        _selectedInjuries.addAll(
-          injuries.split(' · '),
-        );
+        _selectedInjuries.addAll(injuries.split(' · '));
       }
     }
 
-    _bodyPhotoBaselineReady =
-        row['body_photo_baseline_ready'] == true;
+    _bodyPhotoBaselineReady = row['body_photo_baseline_ready'] == true;
+    _measurementsSkipped =
+        row['measurements_skipped_at'] != null &&
+        row['measurements_completed_at'] == null;
   }
 
   Map<String, dynamic> _dynamicMap(dynamic value) {
@@ -345,28 +287,18 @@ String _measurementSystem = 'metric';
     }
 
     if (value is Map) {
-      return value.map(
-        (key, item) => MapEntry(
-          key.toString(),
-          item,
-        ),
-      );
+      return value.map((key, item) => MapEntry(key.toString(), item));
     }
 
     return <String, dynamic>{};
   }
 
-  void _replaceStringSet(
-    Set<String> target,
-    dynamic value,
-  ) {
+  void _replaceStringSet(Set<String> target, dynamic value) {
     target.clear();
 
     if (value is List) {
       target.addAll(
-        value
-            .where((item) => item != null)
-            .map((item) => item.toString()),
+        value.where((item) => item != null).map((item) => item.toString()),
       );
     }
   }
@@ -410,13 +342,11 @@ String _measurementSystem = 'metric';
       return;
     }
 
-    final double displayValue =
-        _measurementSystem == 'imperial'
-            ? cm / 2.54
-            : cm;
+    final double displayValue = _measurementSystem == 'imperial'
+        ? cm / 2.54
+        : cm;
 
-    controller.text =
-        _trimDatabaseNumber(displayValue);
+    controller.text = _trimDatabaseNumber(displayValue);
   }
 
   void _editSavedFoundation() {
@@ -429,9 +359,7 @@ String _measurementSystem = 'metric';
   void _returnToDashboard() {
     Navigator.pushAndRemoveUntil(
       context,
-      MaterialPageRoute(
-        builder: (_) => const DashboardScreen(),
-      ),
+      MaterialPageRoute(builder: (_) => const DashboardScreen()),
       (route) => false,
     );
   }
@@ -486,9 +414,195 @@ String _measurementSystem = 'metric';
       return;
     }
 
+    final int nextStep = _currentStep + 1;
+    final bool saved = await _saveFoundationDraft(nextStep);
+    if (!saved || !mounted) return;
+
     setState(() {
-      _currentStep++;
+      _currentStep = nextStep;
     });
+  }
+
+  Future<bool> _saveFoundationDraft(int nextStep) async {
+    final SupabaseClient supabase = Supabase.instance.client;
+    final User? user = supabase.auth.currentUser;
+
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please sign in to save your progress.')),
+      );
+      return false;
+    }
+
+    final DateTime now = DateTime.now().toUtc();
+    final Map<String, dynamic> draft = <String, dynamic>{
+      'user_id': user.id,
+      'measurement_system': _measurementSystem,
+      'current_section': nextStep,
+      'completion_percent': ((nextStep / _totalSteps) * 100).round(),
+      'updated_at': now.toIso8601String(),
+    };
+
+    if (nextStep >= 1) {
+      draft.addAll(<String, dynamic>{
+        'age': int.tryParse(_ageController.text.trim()),
+        'sex': _selectedSex,
+        'height_cm': _heightCmForDatabase(),
+        'weight_kg': _weightKgForDatabase(_weightController.text),
+      });
+    }
+    if (nextStep >= 2) {
+      draft.addAll(<String, dynamic>{
+        'primary_goal': _selectedGoal,
+        'target_weight_kg': _weightKgForDatabase(_targetWeightController.text),
+      });
+    }
+    if (nextStep >= 3) {
+      draft['body_type'] = _selectedBodyType;
+    }
+    if (nextStep >= 4) {
+      draft.addAll(<String, dynamic>{
+        'training_level': _lifestyleAnswers['experience'],
+        'training_days_per_week': _trainingDaysForDatabase(),
+        'session_duration_minutes': _sessionDurationForDatabase(),
+        'training_location': _lifestyleAnswers['gym_access'],
+        'equipment': _selectedEquipment.toList(),
+        'preferred_training_time': _lifestyleAnswers['workout_time'],
+        'injuries': _foundationInjurySummary(),
+        'pain_notes': _lifestyleAnswers['pain'],
+        'job_activity_level': _lifestyleAnswers['activity'],
+        'sleep_quality': _lifestyleAnswers['sleep_quality'],
+        'lifestyle': <String, dynamic>{
+          ..._lifestyleAnswers,
+          'equipment': _selectedEquipment.toList(),
+          'injuries': _selectedInjuries.toList(),
+        },
+      });
+    }
+    if (nextStep >= 5) {
+      draft.addAll(<String, dynamic>{
+        'diet_preference': _nutritionAnswers['eating_style'],
+        'allergies': _selectedAllergies.toList(),
+        'disliked_foods': _selectedFoodsToAvoid.toList(),
+        'meals': _selectedMeals.toList(),
+        'foods_to_avoid': _selectedFoodsToAvoid.toList(),
+        'meals_per_day': _mealsPerDayForDatabase(),
+        'cooking_level': _nutritionAnswers['cooking_frequency'],
+        'nutrition': <String, dynamic>{
+          ..._nutritionAnswers,
+          'meals': _selectedMeals.toList(),
+          'allergies': _selectedAllergies.toList(),
+          'foods_to_avoid': _selectedFoodsToAvoid.toList(),
+        },
+      });
+    }
+    if (nextStep >= 6 && _hasCompleteMeasurements()) {
+      draft.addAll(<String, dynamic>{
+        'waist_cm': _measurementCmForDatabase(_waistController),
+        'chest_cm': _measurementCmForDatabase(_chestController),
+        'hips_cm': _measurementCmForDatabase(_hipsController),
+        'arm_cm': _measurementCmForDatabase(_armsController),
+        'thigh_cm': _measurementCmForDatabase(_thighsController),
+        'neck_cm': _measurementCmForDatabase(_neckController),
+        'measurements_completed_at': now.toIso8601String(),
+        'measurements_skipped_at': null,
+        'measurements_due_at': null,
+      });
+    }
+
+    draft.removeWhere((key, value) => value == null);
+
+    try {
+      await _upsertFoundationWithSchemaFallback(supabase, draft);
+      return true;
+    } on PostgrestException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not save your progress: ${error.message}'),
+          ),
+        );
+      }
+      return false;
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not save your progress. Please try again.'),
+          ),
+        );
+      }
+      return false;
+    }
+  }
+
+  Future<void> _upsertFoundationWithSchemaFallback(
+    SupabaseClient supabase,
+    Map<String, dynamic> values,
+  ) async {
+    try {
+      await supabase
+          .from('user_foundations')
+          .upsert(values, onConflict: 'user_id');
+    } on PostgrestException catch (error) {
+      final bool missingOptionalColumn = _isMissingMeasurementBackend(error);
+      if (!missingOptionalColumn) rethrow;
+
+      final Map<String, dynamic> compatibleValues =
+          Map<String, dynamic>.from(values)..removeWhere(
+            (key, value) => optionalMeasurementBackendObjects.contains(key),
+          );
+      await supabase
+          .from('user_foundations')
+          .upsert(compatibleValues, onConflict: 'user_id');
+    }
+  }
+
+  Future<void> _skipMeasurements() async {
+    if (_isSkippingMeasurements) return;
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please sign in before continuing.')),
+      );
+      return;
+    }
+    setState(() => _isSkippingMeasurements = true);
+    try {
+      await MeasurementCompletionService().skip(user.id);
+      if (!mounted) return;
+      setState(() {
+        _measurementsSkipped = true;
+        _currentStep++;
+      });
+    } on PostgrestException catch (error) {
+      if (!mounted) return;
+      if (_isMissingMeasurementBackend(error)) {
+        setState(() {
+          _measurementsSkipped = true;
+          _currentStep++;
+        });
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not save your reminder. Please try again.'),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not save your reminder. Please try again.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isSkippingMeasurements = false);
+    }
+  }
+
+  bool _isMissingMeasurementBackend(PostgrestException error) {
+    return isMissingMeasurementBackend(error);
   }
 
   void _goBack() {
@@ -505,17 +619,12 @@ String _measurementSystem = 'metric';
   }
 
   bool _validateAboutYouStep() {
-    final bool formIsValid =
-        _aboutYouFormKey.currentState?.validate() ?? false;
+    final bool formIsValid = _aboutYouFormKey.currentState?.validate() ?? false;
 
     if (_selectedSex == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Please select your sex.',
-          ),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Please select your sex.')));
 
       return false;
     }
@@ -524,16 +633,11 @@ String _measurementSystem = 'metric';
   }
 
   bool _validateGoalStep() {
-    final bool formIsValid =
-        _goalFormKey.currentState?.validate() ?? false;
+    final bool formIsValid = _goalFormKey.currentState?.validate() ?? false;
 
     if (_selectedGoal == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Please choose your primary goal.',
-          ),
-        ),
+        const SnackBar(content: Text('Please choose your primary goal.')),
       );
 
       return false;
@@ -549,15 +653,12 @@ String _measurementSystem = 'metric';
 
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text(
-          'Please select the body type closest to you.',
-        ),
+        content: Text('Please select the body type closest to you.'),
       ),
     );
 
     return false;
   }
-
 
   bool _validateLifestyleStep() {
     const requiredQuestions = <String, String>{
@@ -565,7 +666,8 @@ String _measurementSystem = 'metric';
       'occupation': 'Question 2: What best describes your occupation?',
       'exercise_days': 'Question 3: How many days per week do you exercise?',
       'workout_duration': 'Question 4: How long is your average workout?',
-      'workout_intensity': 'Question 5: How would you describe your workout intensity?',
+      'workout_intensity':
+          'Question 5: How would you describe your workout intensity?',
       'sleep_hours': 'Question 6: How many hours do you usually sleep?',
       'sleep_quality': 'Question 7: How would you rate your sleep quality?',
       'water': 'Question 8: How much water do you drink each day?',
@@ -575,18 +677,15 @@ String _measurementSystem = 'metric';
       'motivation': 'Question 12: What motivates you the most?',
       'gym_access': 'Question 13: Where do you usually work out?',
       'experience': 'Question 14: What is your training experience?',
-      'obstacle': 'Question 15: What is your biggest obstacle to staying consistent?',
+      'obstacle':
+          'Question 15: What is your biggest obstacle to staying consistent?',
     };
 
     for (final entry in requiredQuestions.entries) {
       if (!_lifestyleAnswers.containsKey(entry.key)) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Please answer ${entry.value}',
-            ),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Please answer ${entry.value}')));
         return false;
       }
     }
@@ -613,11 +712,9 @@ String _measurementSystem = 'metric';
       return false;
     }
 
-    final bool hasInjury =
-        !_selectedInjuries.contains('none');
+    final bool hasInjury = !_selectedInjuries.contains('none');
 
-    if (hasInjury &&
-        !_lifestyleAnswers.containsKey('pain')) {
+    if (hasInjury && !_lifestyleAnswers.containsKey('pain')) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -628,8 +725,7 @@ String _measurementSystem = 'metric';
       return false;
     }
 
-    if (hasInjury &&
-        !_lifestyleAnswers.containsKey('restriction')) {
+    if (hasInjury && !_lifestyleAnswers.containsKey('restriction')) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -646,23 +742,22 @@ String _measurementSystem = 'metric';
   bool _validateNutritionStep() {
     const requiredQuestions = <String, String>{
       'eating_style': 'Question 1: Which best describes your eating style?',
-      'meals_per_day': 'Question 2: How many meals do you usually eat each day?',
+      'meals_per_day':
+          'Question 2: How many meals do you usually eat each day?',
       'cooking_frequency': 'Question 6: How often do you cook your own meals?',
       'eating_location': 'Question 7: Where do you usually eat?',
       'prep_time': 'Question 8: How much time can you spend preparing meals?',
-      'nutrition_challenge': 'Question 9: What is your biggest nutrition challenge?',
-      'ai_meal_plans': 'Question 10: Would you like AI-generated meal plans and recipes?',
+      'nutrition_challenge':
+          'Question 9: What is your biggest nutrition challenge?',
+      'ai_meal_plans':
+          'Question 10: Would you like AI-generated meal plans and recipes?',
     };
 
     for (final entry in requiredQuestions.entries) {
       if (!_nutritionAnswers.containsKey(entry.key)) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Please answer ${entry.value}',
-            ),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Please answer ${entry.value}')));
         return false;
       }
     }
@@ -714,9 +809,7 @@ String _measurementSystem = 'metric';
     if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Please sign in before saving your Foundation.',
-          ),
+          content: Text('Please sign in before saving your Foundation.'),
         ),
       );
       return;
@@ -739,12 +832,8 @@ String _measurementSystem = 'metric';
         'age': int.tryParse(_ageController.text.trim()),
         'sex': _selectedSex,
         'height_cm': _heightCmForDatabase(),
-        'weight_kg': _weightKgForDatabase(
-          _weightController.text,
-        ),
-        'target_weight_kg': _weightKgForDatabase(
-          _targetWeightController.text,
-        ),
+        'weight_kg': _weightKgForDatabase(_weightController.text),
+        'target_weight_kg': _weightKgForDatabase(_targetWeightController.text),
 
         'primary_goal': _selectedGoal,
         'body_type': _selectedBodyType,
@@ -790,18 +879,19 @@ String _measurementSystem = 'metric';
         'thigh_cm': _measurementCmForDatabase(_thighsController),
         'neck_cm': _measurementCmForDatabase(_neckController),
 
+        if (!_measurementsSkipped || _hasCompleteMeasurements()) ...{
+          'measurements_completed_at': now.toIso8601String(),
+          'measurements_skipped_at': null,
+          'measurements_due_at': null,
+        },
+
         // Photo URLs stay null until Storage upload is connected.
         'body_photo_baseline_ready': false,
         'completed_at': now.toIso8601String(),
         'updated_at': now.toIso8601String(),
       };
 
-      await supabase
-          .from('user_foundations')
-          .upsert(
-            foundationData,
-            onConflict: 'user_id',
-          );
+      await _upsertFoundationWithSchemaFallback(supabase, foundationData);
 
       if (!mounted) {
         return;
@@ -809,9 +899,7 @@ String _measurementSystem = 'metric';
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Your Foundation was saved successfully.',
-          ),
+          content: Text('Your Foundation was saved successfully.'),
         ),
       );
 
@@ -822,11 +910,7 @@ String _measurementSystem = 'metric';
       }
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Could not save Foundation: ${error.message}',
-          ),
-        ),
+        SnackBar(content: Text('Could not save Foundation: ${error.message}')),
       );
     } catch (_) {
       if (!mounted) {
@@ -835,9 +919,7 @@ String _measurementSystem = 'metric';
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Could not save your Foundation. Please try again.',
-          ),
+          content: Text('Could not save your Foundation. Please try again.'),
         ),
       );
     } finally {
@@ -851,24 +933,17 @@ String _measurementSystem = 'metric';
 
   double? _heightCmForDatabase() {
     if (_isMetric) {
-      return double.tryParse(
-        _heightCmController.text.trim(),
-      );
+      return double.tryParse(_heightCmController.text.trim());
     }
 
-    final double? feet = double.tryParse(
-      _heightFeetController.text.trim(),
-    );
-    final double? inches = double.tryParse(
-      _heightInchesController.text.trim(),
-    );
+    final double? feet = double.tryParse(_heightFeetController.text.trim());
+    final double? inches = double.tryParse(_heightInchesController.text.trim());
 
     if (feet == null && inches == null) {
       return null;
     }
 
-    final double totalInches =
-        (feet ?? 0) * 12 + (inches ?? 0);
+    final double totalInches = (feet ?? 0) * 12 + (inches ?? 0);
 
     return totalInches * 2.54;
   }
@@ -887,12 +962,8 @@ String _measurementSystem = 'metric';
     return parsed * 0.45359237;
   }
 
-  double? _measurementCmForDatabase(
-    TextEditingController controller,
-  ) {
-    final double? parsed = double.tryParse(
-      controller.text.trim(),
-    );
+  double? _measurementCmForDatabase(TextEditingController controller) {
+    final double? parsed = double.tryParse(controller.text.trim());
 
     if (parsed == null) {
       return null;
@@ -959,17 +1030,13 @@ String _measurementSystem = 'metric';
     if (_isLoadingFoundation) {
       return const Scaffold(
         backgroundColor: AppTheme.background,
-        body: Center(
-          child: CircularProgressIndicator(),
-        ),
+        body: Center(child: CircularProgressIndicator()),
       );
     }
 
-    final String currentTitle =
-        _stepTitles[_currentStep];
+    final String currentTitle = _stepTitles[_currentStep];
 
-    final String currentDescription =
-        _stepDescriptions[_currentStep];
+    final String currentDescription = _stepDescriptions[_currentStep];
 
     return Scaffold(
       backgroundColor: AppTheme.background,
@@ -980,28 +1047,18 @@ String _measurementSystem = 'metric';
         leading: IconButton(
           tooltip: _isFirstStep ? 'Exit' : 'Back',
           onPressed: _goBack,
-          icon: const Icon(
-            Icons.arrow_back,
-          ),
+          icon: const Icon(Icons.arrow_back),
         ),
         title: const Text(
           'My Foundation',
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-          ),
+          style: TextStyle(fontWeight: FontWeight.w700),
         ),
       ),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            24,
-            12,
-            24,
-            24,
-          ),
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
           child: Column(
-            crossAxisAlignment:
-                CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildProgressHeader(),
 
@@ -1047,15 +1104,11 @@ String _measurementSystem = 'metric';
                   padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
                     color: AppTheme.card,
-                    borderRadius:
-                        BorderRadius.circular(24),
-                    border: Border.all(
-                      color: AppTheme.border,
-                    ),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: AppTheme.border),
                   ),
                   child: AnimatedSwitcher(
-                    duration:
-                        const Duration(milliseconds: 250),
+                    duration: const Duration(milliseconds: 250),
                     child: _buildStepContent(),
                   ),
                 ),
@@ -1105,8 +1158,7 @@ String _measurementSystem = 'metric';
             value: _progress,
             minHeight: 9,
             backgroundColor: AppTheme.border,
-            valueColor:
-                const AlwaysStoppedAnimation<Color>(
+            valueColor: const AlwaysStoppedAnimation<Color>(
               AppTheme.primaryGreen,
             ),
           ),
@@ -1122,23 +1174,14 @@ String _measurementSystem = 'metric';
           Expanded(
             child: OutlinedButton.icon(
               onPressed: _returnToDashboard,
-              icon: const Icon(
-                Icons.dashboard_outlined,
-              ),
-              label: const Text(
-                'Dashboard',
-              ),
+              icon: const Icon(Icons.dashboard_outlined),
+              label: const Text('Dashboard'),
               style: OutlinedButton.styleFrom(
-                foregroundColor:
-                    AppTheme.textPrimary,
-                minimumSize:
-                    const Size.fromHeight(54),
-                side: const BorderSide(
-                  color: AppTheme.border,
-                ),
+                foregroundColor: AppTheme.textPrimary,
+                minimumSize: const Size.fromHeight(54),
+                side: const BorderSide(color: AppTheme.border),
                 shape: RoundedRectangleBorder(
-                  borderRadius:
-                      BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(18),
                 ),
               ),
             ),
@@ -1148,21 +1191,14 @@ String _measurementSystem = 'metric';
             flex: 2,
             child: FilledButton.icon(
               onPressed: _editSavedFoundation,
-              icon: const Icon(
-                Icons.edit_outlined,
-              ),
-              label: const Text(
-                'Edit Foundation',
-              ),
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Edit Foundation'),
               style: FilledButton.styleFrom(
-                backgroundColor:
-                    AppTheme.primaryGreen,
+                backgroundColor: AppTheme.primaryGreen,
                 foregroundColor: Colors.white,
-                minimumSize:
-                    const Size.fromHeight(54),
+                minimumSize: const Size.fromHeight(54),
                 shape: RoundedRectangleBorder(
-                  borderRadius:
-                      BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(18),
                 ),
               ),
             ),
@@ -1171,27 +1207,20 @@ String _measurementSystem = 'metric';
       );
     }
 
-    return Row(
+    final buttons = Row(
       children: [
         Expanded(
           child: OutlinedButton(
             onPressed: _goBack,
             style: OutlinedButton.styleFrom(
-              foregroundColor:
-                  AppTheme.textPrimary,
-              minimumSize:
-                  const Size.fromHeight(54),
-              side: const BorderSide(
-                color: AppTheme.border,
-              ),
+              foregroundColor: AppTheme.textPrimary,
+              minimumSize: const Size.fromHeight(54),
+              side: const BorderSide(color: AppTheme.border),
               shape: RoundedRectangleBorder(
-                borderRadius:
-                    BorderRadius.circular(18),
+                borderRadius: BorderRadius.circular(18),
               ),
             ),
-            child: Text(
-              _isFirstStep ? 'Exit' : 'Back',
-            ),
+            child: Text(_isFirstStep ? 'Exit' : 'Back'),
           ),
         ),
 
@@ -1202,23 +1231,18 @@ String _measurementSystem = 'metric';
           child: FilledButton.icon(
             onPressed: _isSavingFoundation ? null : _goNext,
             style: FilledButton.styleFrom(
-              backgroundColor:
-                  AppTheme.primaryGreen,
+              backgroundColor: AppTheme.primaryGreen,
               foregroundColor: Colors.white,
-              minimumSize:
-                  const Size.fromHeight(54),
+              minimumSize: const Size.fromHeight(54),
               shape: RoundedRectangleBorder(
-                borderRadius:
-                    BorderRadius.circular(18),
+                borderRadius: BorderRadius.circular(18),
               ),
             ),
             icon: _isSavingFoundation && _isLastStep
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                    ),
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : Icon(
                     _isLastStep
@@ -1229,14 +1253,35 @@ String _measurementSystem = 'metric';
               _isSavingFoundation && _isLastStep
                   ? 'Saving...'
                   : _isLastStep
-                      ? 'Complete'
-                      : 'Continue',
+                  ? 'Complete'
+                  : 'Continue',
             ),
           ),
         ),
       ],
     );
+
+    if (_currentStep != 5) return buttons;
+    return Column(
+      children: [
+        buttons,
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: TextButton(
+            key: const Key('skip-measurements-button'),
+            onPressed: _isSkippingMeasurements ? null : _skipMeasurements,
+            style: TextButton.styleFrom(
+              foregroundColor: AppTheme.metallicGold,
+              minimumSize: const Size.fromHeight(46),
+            ),
+            child: Text(_isSkippingMeasurements ? 'Saving...' : 'Skip for Now'),
+          ),
+        ),
+      ],
+    );
   }
+
   Widget _buildStepContent() {
     if (_currentStep == 0) {
       return _buildAboutYouStep();
@@ -1279,8 +1324,7 @@ String _measurementSystem = 'metric';
       child: Form(
         key: _aboutYouFormKey,
         child: Column(
-          crossAxisAlignment:
-              CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildSectionIntro(
               icon: Icons.person_outline,
@@ -1292,10 +1336,7 @@ String _measurementSystem = 'metric';
 
             const SizedBox(height: 26),
 
-            _buildFieldLabel(
-              label: 'Measurement System',
-              required: true,
-            ),
+            _buildFieldLabel(label: 'Measurement System', required: true),
 
             const SizedBox(height: 10),
 
@@ -1303,19 +1344,14 @@ String _measurementSystem = 'metric';
 
             const SizedBox(height: 24),
 
-            _buildFieldLabel(
-              label: 'Age',
-              required: true,
-            ),
+            _buildFieldLabel(label: 'Age', required: true),
 
             const SizedBox(height: 8),
 
             TextFormField(
               controller: _ageController,
-              keyboardType:
-                  TextInputType.number,
-              textInputAction:
-                  TextInputAction.next,
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.next,
               inputFormatters: [
                 FilteringTextInputFormatter.digitsOnly,
                 LengthLimitingTextInputFormatter(3),
@@ -1329,33 +1365,23 @@ String _measurementSystem = 'metric';
 
             const SizedBox(height: 20),
 
-            _buildFieldLabel(
-              label: 'Sex',
-              required: true,
-            ),
+            _buildFieldLabel(label: 'Sex', required: true),
 
             const SizedBox(height: 8),
 
             DropdownButtonFormField<String>(
               initialValue: _selectedSex,
               isExpanded: true,
-              decoration: _inputDecoration(
-                hintText: 'Select',
-              ),
+              decoration: _inputDecoration(hintText: 'Select'),
               items: const [
-                DropdownMenuItem<String>(
-                  value: 'male',
-                  child: Text('Male'),
-                ),
+                DropdownMenuItem<String>(value: 'male', child: Text('Male')),
                 DropdownMenuItem<String>(
                   value: 'female',
                   child: Text('Female'),
                 ),
                 DropdownMenuItem<String>(
                   value: 'prefer_not_to_say',
-                  child: Text(
-                    'Prefer not to say',
-                  ),
+                  child: Text('Prefer not to say'),
                 ),
               ],
               onChanged: (String? value) {
@@ -1379,29 +1405,21 @@ String _measurementSystem = 'metric';
 
             const SizedBox(height: 20),
 
-            _buildFieldLabel(
-              label: 'Current Weight',
-              required: true,
-            ),
+            _buildFieldLabel(label: 'Current Weight', required: true),
 
             const SizedBox(height: 8),
 
             TextFormField(
               controller: _weightController,
-              keyboardType:
-                  const TextInputType.numberWithOptions(
+              keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
-              textInputAction:
-                  TextInputAction.next,
+              textInputAction: TextInputAction.next,
               inputFormatters: [
-                FilteringTextInputFormatter.allow(
-                  RegExp(r'^\d*\.?\d{0,1}'),
-                ),
+                FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,1}')),
               ],
               decoration: _inputDecoration(
-                hintText:
-                    'Enter your current weight',
+                hintText: 'Enter your current weight',
                 suffixText: _isMetric ? 'kg' : 'lb',
               ),
               validator: _validateWeight,
@@ -1409,26 +1427,18 @@ String _measurementSystem = 'metric';
 
             const SizedBox(height: 20),
 
-            _buildFieldLabel(
-              label: 'Target Weight',
-              required: false,
-            ),
+            _buildFieldLabel(label: 'Target Weight', required: false),
 
             const SizedBox(height: 8),
 
             TextFormField(
-              controller:
-                  _targetWeightController,
-              keyboardType:
-                  const TextInputType.numberWithOptions(
+              controller: _targetWeightController,
+              keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
-              textInputAction:
-                  TextInputAction.done,
+              textInputAction: TextInputAction.done,
               inputFormatters: [
-                FilteringTextInputFormatter.allow(
-                  RegExp(r'^\d*\.?\d{0,1}'),
-                ),
+                FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,1}')),
               ],
               decoration: _inputDecoration(
                 hintText: 'Optional',
@@ -1441,10 +1451,7 @@ String _measurementSystem = 'metric';
 
             const Text(
               'You can update these values later.',
-              style: TextStyle(
-                fontSize: 13,
-                color: AppTheme.textSecondary,
-              ),
+              style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
             ),
           ],
         ),
@@ -1463,14 +1470,10 @@ String _measurementSystem = 'metric';
             _buildSectionIntro(
               icon: Icons.flag_outlined,
               title: 'What are you working toward?',
-              description:
-                  'Choose your primary fitness goal.',
+              description: 'Choose your primary fitness goal.',
             ),
             const SizedBox(height: 26),
-            _buildFieldLabel(
-              label: 'Primary Goal',
-              required: true,
-            ),
+            _buildFieldLabel(label: 'Primary Goal', required: true),
             const SizedBox(height: 12),
             _buildGoalOptions(),
           ],
@@ -1497,8 +1500,7 @@ String _measurementSystem = 'metric';
         const SizedBox(width: 12),
         Expanded(
           child: _SelectionCard(
-            selected:
-                _measurementSystem == 'imperial',
+            selected: _measurementSystem == 'imperial',
             title: 'Imperial',
             subtitle: 'ft, in & lb',
             onTap: () {
@@ -1515,26 +1517,16 @@ String _measurementSystem = 'metric';
   Widget _buildHeightFields() {
     if (_isMetric) {
       return Column(
-        crossAxisAlignment:
-            CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildFieldLabel(
-            label: 'Height',
-            required: true,
-          ),
+          _buildFieldLabel(label: 'Height', required: true),
           const SizedBox(height: 8),
           TextFormField(
             controller: _heightCmController,
-            keyboardType:
-                const TextInputType.numberWithOptions(
-              decimal: true,
-            ),
-            textInputAction:
-                TextInputAction.next,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            textInputAction: TextInputAction.next,
             inputFormatters: [
-              FilteringTextInputFormatter.allow(
-                RegExp(r'^\d*\.?\d{0,1}'),
-              ),
+              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,1}')),
             ],
             decoration: _inputDecoration(
               hintText: 'Enter your height',
@@ -1547,28 +1539,19 @@ String _measurementSystem = 'metric';
     }
 
     return Column(
-      crossAxisAlignment:
-          CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildFieldLabel(
-          label: 'Height',
-          required: true,
-        ),
+        _buildFieldLabel(label: 'Height', required: true),
         const SizedBox(height: 8),
         Row(
           children: [
             Expanded(
               child: TextFormField(
-                controller:
-                    _heightFeetController,
-                keyboardType:
-                    TextInputType.number,
+                controller: _heightFeetController,
+                keyboardType: TextInputType.number,
                 inputFormatters: [
-                  FilteringTextInputFormatter
-                      .digitsOnly,
-                  LengthLimitingTextInputFormatter(
-                    1,
-                  ),
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(1),
                 ],
                 decoration: _inputDecoration(
                   hintText: 'Feet',
@@ -1580,16 +1563,11 @@ String _measurementSystem = 'metric';
             const SizedBox(width: 12),
             Expanded(
               child: TextFormField(
-                controller:
-                    _heightInchesController,
-                keyboardType:
-                    TextInputType.number,
+                controller: _heightInchesController,
+                keyboardType: TextInputType.number,
                 inputFormatters: [
-                  FilteringTextInputFormatter
-                      .digitsOnly,
-                  LengthLimitingTextInputFormatter(
-                    2,
-                  ),
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(2),
                 ],
                 decoration: _inputDecoration(
                   hintText: 'Inches',
@@ -1618,8 +1596,7 @@ String _measurementSystem = 'metric';
       spacing: 10,
       runSpacing: 10,
       children: goals.map((goal) {
-        final bool selected =
-            _selectedGoal == goal.$1;
+        final bool selected = _selectedGoal == goal.$1;
 
         return ChoiceChip(
           label: Text(goal.$2),
@@ -1629,26 +1606,18 @@ String _measurementSystem = 'metric';
               _selectedGoal = goal.$1;
             });
           },
-          selectedColor:
-              AppTheme.primaryGreen.withValues(
-            alpha: 0.14,
-          ),
+          selectedColor: AppTheme.primaryGreen.withValues(alpha: 0.14),
           side: BorderSide(
-            color: selected
-                ? AppTheme.primaryGreen
-                : AppTheme.border,
+            color: selected ? AppTheme.primaryGreen : AppTheme.border,
           ),
           labelStyle: TextStyle(
-            color: selected
-                ? AppTheme.primaryGreen
-                : AppTheme.textPrimary,
+            color: selected ? AppTheme.primaryGreen : AppTheme.textPrimary,
             fontWeight: FontWeight.w600,
           ),
         );
       }).toList(),
     );
   }
-
 
   Widget _buildBodyTypeStep() {
     final bool isFemale = _selectedSex == 'female';
@@ -1724,29 +1693,18 @@ String _measurementSystem = 'metric';
           ),
           const SizedBox(height: 22),
           LayoutBuilder(
-            builder: (
-              BuildContext context,
-              BoxConstraints constraints,
-            ) {
+            builder: (BuildContext context, BoxConstraints constraints) {
               if (constraints.maxWidth >= 850) {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (
-                      int index = 0;
-                      index < bodyTypes.length;
-                      index++
-                    )
+                    for (int index = 0; index < bodyTypes.length; index++)
                       Expanded(
                         child: Padding(
                           padding: EdgeInsets.only(
-                            right: index == bodyTypes.length - 1
-                                ? 0
-                                : 14,
+                            right: index == bodyTypes.length - 1 ? 0 : 14,
                           ),
-                          child: _buildBodyTypeCard(
-                            bodyTypes[index],
-                          ),
+                          child: _buildBodyTypeCard(bodyTypes[index]),
                         ),
                       ),
                   ],
@@ -1757,12 +1715,8 @@ String _measurementSystem = 'metric';
                 children: [
                   for (final _BodyTypeOption bodyType in bodyTypes)
                     Padding(
-                      padding: const EdgeInsets.only(
-                        bottom: 14,
-                      ),
-                      child: _buildBodyTypeCard(
-                        bodyType,
-                      ),
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: _buildBodyTypeCard(bodyType),
                     ),
                 ],
               );
@@ -1773,11 +1727,8 @@ String _measurementSystem = 'metric';
     );
   }
 
-  Widget _buildBodyTypeCard(
-    _BodyTypeOption bodyType,
-  ) {
-    final bool selected =
-        _selectedBodyType == bodyType.value;
+  Widget _buildBodyTypeCard(_BodyTypeOption bodyType) {
+    final bool selected = _selectedBodyType == bodyType.value;
 
     return AnimatedScale(
       scale: selected ? 1.015 : 1,
@@ -1795,15 +1746,11 @@ String _measurementSystem = 'metric';
           child: Ink(
             decoration: BoxDecoration(
               color: selected
-                  ? AppTheme.primaryGreen.withValues(
-                      alpha: 0.08,
-                    )
+                  ? AppTheme.primaryGreen.withValues(alpha: 0.08)
                   : AppTheme.background,
               borderRadius: BorderRadius.circular(22),
               border: Border.all(
-                color: selected
-                    ? AppTheme.primaryGreen
-                    : AppTheme.border,
+                color: selected ? AppTheme.primaryGreen : AppTheme.border,
                 width: selected ? 2 : 1,
               ),
             ),
@@ -1813,8 +1760,7 @@ String _measurementSystem = 'metric';
                 Stack(
                   children: [
                     ClipRRect(
-                      borderRadius:
-                          const BorderRadius.vertical(
+                      borderRadius: const BorderRadius.vertical(
                         top: Radius.circular(20),
                       ),
                       child: AspectRatio(
@@ -1822,21 +1768,22 @@ String _measurementSystem = 'metric';
                         child: Image.asset(
                           bodyType.imagePath,
                           fit: BoxFit.contain,
-                          errorBuilder: (
-                            BuildContext context,
-                            Object error,
-                            StackTrace? stackTrace,
-                          ) {
-                            return Container(
-                              color: AppTheme.calorieCard,
-                              alignment: Alignment.center,
-                              child: const Icon(
-                                Icons.broken_image_outlined,
-                                size: 58,
-                                color: AppTheme.textSecondary,
-                              ),
-                            );
-                          },
+                          errorBuilder:
+                              (
+                                BuildContext context,
+                                Object error,
+                                StackTrace? stackTrace,
+                              ) {
+                                return Container(
+                                  color: AppTheme.calorieCard,
+                                  alignment: Alignment.center,
+                                  child: const Icon(
+                                    Icons.broken_image_outlined,
+                                    size: 58,
+                                    color: AppTheme.textSecondary,
+                                  ),
+                                );
+                              },
                         ),
                       ),
                     ),
@@ -1846,8 +1793,7 @@ String _measurementSystem = 'metric';
                         right: 12,
                         child: CircleAvatar(
                           radius: 17,
-                          backgroundColor:
-                              AppTheme.primaryGreen,
+                          backgroundColor: AppTheme.primaryGreen,
                           child: Icon(
                             Icons.check,
                             color: Colors.white,
@@ -1858,12 +1804,7 @@ String _measurementSystem = 'metric';
                   ],
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    16,
-                    14,
-                    16,
-                    18,
-                  ),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
                   child: Column(
                     children: [
                       Text(
@@ -1898,11 +1839,9 @@ String _measurementSystem = 'metric';
     );
   }
 
-
   Widget _buildLifestyleStep() {
     final hasInjury =
-        _selectedInjuries.isNotEmpty &&
-        !_selectedInjuries.contains('none');
+        _selectedInjuries.isNotEmpty && !_selectedInjuries.contains('none');
 
     final questions = <_LifestyleQuestion>[
       const _LifestyleQuestion(
@@ -1932,13 +1871,7 @@ String _measurementSystem = 'metric';
       const _LifestyleQuestion(
         keyName: 'exercise_days',
         title: 'How many days per week do you exercise?',
-        options: [
-          'Never',
-          '1–2 Days',
-          '3–4 Days',
-          '5–6 Days',
-          'Every Day',
-        ],
+        options: ['Never', '1–2 Days', '3–4 Days', '5–6 Days', 'Every Day'],
       ),
       const _LifestyleQuestion(
         keyName: 'workout_duration',
@@ -1954,13 +1887,7 @@ String _measurementSystem = 'metric';
       const _LifestyleQuestion(
         keyName: 'workout_intensity',
         title: 'How would you describe your workout intensity?',
-        options: [
-          'Very Light',
-          'Light',
-          'Moderate',
-          'Hard',
-          'Very Hard',
-        ],
+        options: ['Very Light', 'Light', 'Moderate', 'Hard', 'Very Hard'],
       ),
       const _LifestyleQuestion(
         keyName: 'sleep_hours',
@@ -1981,24 +1908,12 @@ String _measurementSystem = 'metric';
       const _LifestyleQuestion(
         keyName: 'water',
         title: 'How much water do you drink each day?',
-        options: [
-          'Less than 1 L',
-          '1–2 L',
-          '2–3 L',
-          '3–4 L',
-          'More than 4 L',
-        ],
+        options: ['Less than 1 L', '1–2 L', '2–3 L', '3–4 L', 'More than 4 L'],
       ),
       const _LifestyleQuestion(
         keyName: 'stress',
         title: 'How stressful is your daily life?',
-        options: [
-          'Very Low',
-          'Low',
-          'Moderate',
-          'High',
-          'Very High',
-        ],
+        options: ['Very Low', 'Low', 'Moderate', 'High', 'Very High'],
       ),
       const _LifestyleQuestion(
         keyName: 'steps',
@@ -2049,11 +1964,7 @@ String _measurementSystem = 'metric';
       const _LifestyleQuestion(
         keyName: 'experience',
         title: 'What is your training experience?',
-        options: [
-          'Beginner',
-          'Intermediate',
-          'Advanced',
-        ],
+        options: ['Beginner', 'Intermediate', 'Advanced'],
       ),
       const _LifestyleQuestion(
         keyName: 'obstacle',
@@ -2086,10 +1997,7 @@ String _measurementSystem = 'metric';
           const SizedBox(height: 24),
           ...List.generate(
             questions.length,
-            (index) => _buildLifestyleQuestionCard(
-              index + 1,
-              questions[index],
-            ),
+            (index) => _buildLifestyleQuestionCard(index + 1, questions[index]),
           ),
           _buildMultiSelectQuestion(
             number: 16,
@@ -2175,12 +2083,8 @@ String _measurementSystem = 'metric';
     );
   }
 
-  Widget _buildLifestyleQuestionCard(
-    int number,
-    _LifestyleQuestion question,
-  ) {
-    final selected =
-        _lifestyleAnswers[question.keyName];
+  Widget _buildLifestyleQuestionCard(int number, _LifestyleQuestion question) {
+    final selected = _lifestyleAnswers[question.keyName];
 
     return Container(
       width: double.infinity,
@@ -2213,18 +2117,12 @@ String _measurementSystem = 'metric';
                 selected: isSelected,
                 onSelected: (_) {
                   setState(() {
-                    _lifestyleAnswers[question.keyName] =
-                        option;
+                    _lifestyleAnswers[question.keyName] = option;
                   });
                 },
-                selectedColor:
-                    AppTheme.primaryGreen.withValues(
-                  alpha: 0.14,
-                ),
+                selectedColor: AppTheme.primaryGreen.withValues(alpha: 0.14),
                 side: BorderSide(
-                  color: isSelected
-                      ? AppTheme.primaryGreen
-                      : AppTheme.border,
+                  color: isSelected ? AppTheme.primaryGreen : AppTheme.border,
                 ),
               );
             }).toList(),
@@ -2264,32 +2162,23 @@ String _measurementSystem = 'metric';
           const SizedBox(height: 5),
           const Text(
             'Select all that apply.',
-            style: TextStyle(
-              fontSize: 12,
-              color: AppTheme.textSecondary,
-            ),
+            style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
           ),
           const SizedBox(height: 12),
           Wrap(
             spacing: 10,
             runSpacing: 10,
             children: options.map((option) {
-              final key =
-                  option == 'No Injuries' ? 'none' : option;
+              final key = option == 'No Injuries' ? 'none' : option;
               final isSelected = selected.contains(key);
 
               return FilterChip(
                 label: Text(option),
                 selected: isSelected,
                 onSelected: (_) => onToggle(option),
-                selectedColor:
-                    AppTheme.primaryGreen.withValues(
-                  alpha: 0.14,
-                ),
+                selectedColor: AppTheme.primaryGreen.withValues(alpha: 0.14),
                 side: BorderSide(
-                  color: isSelected
-                      ? AppTheme.primaryGreen
-                      : AppTheme.border,
+                  color: isSelected ? AppTheme.primaryGreen : AppTheme.border,
                 ),
               );
             }).toList(),
@@ -2376,10 +2265,7 @@ String _measurementSystem = 'metric';
       const _NutritionQuestion(
         keyName: 'ai_meal_plans',
         title: 'Would you like AI-generated meal plans and recipes?',
-        options: <String>[
-          'Yes',
-          'No',
-        ],
+        options: <String>['Yes', 'No'],
       ),
     ];
 
@@ -2397,14 +2283,8 @@ String _measurementSystem = 'metric';
           ),
           const SizedBox(height: 24),
 
-          _buildNutritionQuestionCard(
-            number: 1,
-            question: questions[0],
-          ),
-          _buildNutritionQuestionCard(
-            number: 2,
-            question: questions[1],
-          ),
+          _buildNutritionQuestionCard(number: 1, question: questions[0]),
+          _buildNutritionQuestionCard(number: 2, question: questions[1]),
 
           _buildNutritionMultiSelectQuestion(
             number: 3,
@@ -2476,26 +2356,11 @@ String _measurementSystem = 'metric';
             },
           ),
 
-          _buildNutritionQuestionCard(
-            number: 6,
-            question: questions[2],
-          ),
-          _buildNutritionQuestionCard(
-            number: 7,
-            question: questions[3],
-          ),
-          _buildNutritionQuestionCard(
-            number: 8,
-            question: questions[4],
-          ),
-          _buildNutritionQuestionCard(
-            number: 9,
-            question: questions[5],
-          ),
-          _buildNutritionQuestionCard(
-            number: 10,
-            question: questions[6],
-          ),
+          _buildNutritionQuestionCard(number: 6, question: questions[2]),
+          _buildNutritionQuestionCard(number: 7, question: questions[3]),
+          _buildNutritionQuestionCard(number: 8, question: questions[4]),
+          _buildNutritionQuestionCard(number: 9, question: questions[5]),
+          _buildNutritionQuestionCard(number: 10, question: questions[6]),
         ],
       ),
     );
@@ -2527,8 +2392,7 @@ String _measurementSystem = 'metric';
     required int number,
     required _NutritionQuestion question,
   }) {
-    final String? selected =
-        _nutritionAnswers[question.keyName];
+    final String? selected = _nutritionAnswers[question.keyName];
 
     return Container(
       width: double.infinity,
@@ -2537,9 +2401,7 @@ String _measurementSystem = 'metric';
       decoration: BoxDecoration(
         color: AppTheme.background,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: AppTheme.border,
-        ),
+        border: Border.all(color: AppTheme.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2556,38 +2418,29 @@ String _measurementSystem = 'metric';
           Wrap(
             spacing: 10,
             runSpacing: 10,
-            children: question.options.map(
-              (String option) {
-                final bool isSelected =
-                    selected == option;
+            children: question.options.map((String option) {
+              final bool isSelected = selected == option;
 
-                return ChoiceChip(
-                  label: Text(option),
-                  selected: isSelected,
-                  onSelected: (bool _) {
-                    setState(() {
-                      _nutritionAnswers[question.keyName] =
-                          option;
-                    });
-                  },
-                  selectedColor:
-                      AppTheme.primaryGreen.withValues(
-                    alpha: 0.14,
-                  ),
-                  side: BorderSide(
-                    color: isSelected
-                        ? AppTheme.primaryGreen
-                        : AppTheme.border,
-                  ),
-                  labelStyle: TextStyle(
-                    color: isSelected
-                        ? AppTheme.primaryGreen
-                        : AppTheme.textPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                );
-              },
-            ).toList(),
+              return ChoiceChip(
+                label: Text(option),
+                selected: isSelected,
+                onSelected: (bool _) {
+                  setState(() {
+                    _nutritionAnswers[question.keyName] = option;
+                  });
+                },
+                selectedColor: AppTheme.primaryGreen.withValues(alpha: 0.14),
+                side: BorderSide(
+                  color: isSelected ? AppTheme.primaryGreen : AppTheme.border,
+                ),
+                labelStyle: TextStyle(
+                  color: isSelected
+                      ? AppTheme.primaryGreen
+                      : AppTheme.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              );
+            }).toList(),
           ),
         ],
       ),
@@ -2608,9 +2461,7 @@ String _measurementSystem = 'metric';
       decoration: BoxDecoration(
         color: AppTheme.background,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: AppTheme.border,
-        ),
+        border: Border.all(color: AppTheme.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2626,44 +2477,33 @@ String _measurementSystem = 'metric';
           const SizedBox(height: 5),
           const Text(
             'Select all that apply.',
-            style: TextStyle(
-              fontSize: 12,
-              color: AppTheme.textSecondary,
-            ),
+            style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
           ),
           const SizedBox(height: 12),
           Wrap(
             spacing: 10,
             runSpacing: 10,
-            children: options.map(
-              (String option) {
-                final bool isSelected =
-                    selected.contains(option);
+            children: options.map((String option) {
+              final bool isSelected = selected.contains(option);
 
-                return FilterChip(
-                  label: Text(option),
-                  selected: isSelected,
-                  onSelected: (bool _) {
-                    onToggle(option);
-                  },
-                  selectedColor:
-                      AppTheme.primaryGreen.withValues(
-                    alpha: 0.14,
-                  ),
-                  side: BorderSide(
-                    color: isSelected
-                        ? AppTheme.primaryGreen
-                        : AppTheme.border,
-                  ),
-                  labelStyle: TextStyle(
-                    color: isSelected
-                        ? AppTheme.primaryGreen
-                        : AppTheme.textPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                );
-              },
-            ).toList(),
+              return FilterChip(
+                label: Text(option),
+                selected: isSelected,
+                onSelected: (bool _) {
+                  onToggle(option);
+                },
+                selectedColor: AppTheme.primaryGreen.withValues(alpha: 0.14),
+                side: BorderSide(
+                  color: isSelected ? AppTheme.primaryGreen : AppTheme.border,
+                ),
+                labelStyle: TextStyle(
+                  color: isSelected
+                      ? AppTheme.primaryGreen
+                      : AppTheme.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              );
+            }).toList(),
           ),
         ],
       ),
@@ -2693,9 +2533,7 @@ String _measurementSystem = 'metric';
             decoration: BoxDecoration(
               color: AppTheme.calorieCard,
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: AppTheme.border,
-              ),
+              border: Border.all(color: AppTheme.border),
             ),
             child: const Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2769,9 +2607,7 @@ String _measurementSystem = 'metric';
             decoration: BoxDecoration(
               color: AppTheme.background,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: AppTheme.border,
-              ),
+              border: Border.all(color: AppTheme.border),
             ),
             child: const Text(
               'These values will become your starting baseline. '
@@ -2799,26 +2635,15 @@ String _measurementSystem = 'metric';
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildFieldLabel(
-            label: label,
-            required: true,
-          ),
+          _buildFieldLabel(label: label, required: true),
           const SizedBox(height: 8),
           TextFormField(
             controller: controller,
-            keyboardType:
-                const TextInputType.numberWithOptions(
-              decimal: true,
-            ),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: [
-              FilteringTextInputFormatter.allow(
-                RegExp(r'^\d*\.?\d{0,1}'),
-              ),
+              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,1}')),
             ],
-            decoration: _inputDecoration(
-              hintText: hint,
-              suffixText: unit,
-            ),
+            decoration: _inputDecoration(hintText: hint, suffixText: unit),
             validator: _validateRequiredMeasurement,
           ),
         ],
@@ -2877,6 +2702,18 @@ String _measurementSystem = 'metric';
     return true;
   }
 
+  bool _hasCompleteMeasurements() =>
+      <TextEditingController>[
+        _waistController,
+        _chestController,
+        _hipsController,
+        _armsController,
+        _thighsController,
+        _neckController,
+      ].every(
+        (controller) => _validateRequiredMeasurement(controller.text) == null,
+      );
+
   bool get _canUseBodyPhotoCamera {
     if (kIsWeb) {
       return false;
@@ -2887,29 +2724,19 @@ String _measurementSystem = 'metric';
   }
 
   void _showBodyPhotoError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-      ),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _showBodyPhotoSourceSheet(
-    String view,
-  ) async {
-    final ImageSource? source =
-        await showModalBottomSheet<ImageSource>(
+  Future<void> _showBodyPhotoSourceSheet(String view) async {
+    final ImageSource? source = await showModalBottomSheet<ImageSource>(
       context: context,
       showDragHandle: true,
       builder: (BuildContext context) {
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              20,
-              4,
-              20,
-              24,
-            ),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -2924,25 +2751,17 @@ String _measurementSystem = 'metric';
                 const SizedBox(height: 16),
                 if (_canUseBodyPhotoCamera)
                   ListTile(
-                    leading: const Icon(
-                      Icons.photo_camera_outlined,
-                    ),
+                    leading: const Icon(Icons.photo_camera_outlined),
                     title: const Text('Camera'),
                     onTap: () {
-                      Navigator.of(context).pop(
-                        ImageSource.camera,
-                      );
+                      Navigator.of(context).pop(ImageSource.camera);
                     },
                   ),
                 ListTile(
-                  leading: const Icon(
-                    Icons.photo_library_outlined,
-                  ),
+                  leading: const Icon(Icons.photo_library_outlined),
                   title: const Text('Photo Library'),
                   onTap: () {
-                    Navigator.of(context).pop(
-                      ImageSource.gallery,
-                    );
+                    Navigator.of(context).pop(ImageSource.gallery);
                   },
                 ),
               ],
@@ -2956,10 +2775,7 @@ String _measurementSystem = 'metric';
       return;
     }
 
-    await _pickBodyPhoto(
-      view: view,
-      source: source,
-    );
+    await _pickBodyPhoto(view: view, source: source);
   }
 
   Future<void> _pickBodyPhoto({
@@ -3008,9 +2824,7 @@ String _measurementSystem = 'metric';
         return;
       }
 
-      _showBodyPhotoError(
-        'Could not add this photo. Please try again.',
-      );
+      _showBodyPhotoError('Could not add this photo. Please try again.');
     }
   }
 
@@ -3018,9 +2832,7 @@ String _measurementSystem = 'metric';
     if (_frontBodyPhoto == null ||
         _sideBodyPhoto == null ||
         _backBodyPhoto == null) {
-      _showBodyPhotoError(
-        'Add Front, Side, and Back photos first.',
-      );
+      _showBodyPhotoError('Add Front, Side, and Back photos first.');
       return;
     }
 
@@ -3032,9 +2844,7 @@ String _measurementSystem = 'metric';
     // This creates the secure baseline state in the onboarding UI.
     // The actual OpenAI/Vision request should be made from the app's
     // authenticated backend/service layer, not directly from this screen.
-    await Future<void>.delayed(
-      const Duration(milliseconds: 700),
-    );
+    await Future<void>.delayed(const Duration(milliseconds: 700));
 
     if (!mounted) {
       return;
@@ -3073,9 +2883,7 @@ String _measurementSystem = 'metric';
             decoration: BoxDecoration(
               color: AppTheme.calorieCard,
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: AppTheme.border,
-              ),
+              border: Border.all(color: AppTheme.border),
             ),
             child: const Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -3166,9 +2974,9 @@ String _measurementSystem = 'metric';
                 Text(
                   _bodyPhotoBaselineReady
                       ? 'Your starting photo baseline is ready for future '
-                          'five-week comparisons.'
+                            'five-week comparisons.'
                       : 'Once all three photos are added, prepare your '
-                          'starting baseline for future AI-assisted comparisons.',
+                            'starting baseline for future AI-assisted comparisons.',
                   style: const TextStyle(
                     fontSize: 13,
                     height: 1.45,
@@ -3179,27 +2987,22 @@ String _measurementSystem = 'metric';
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
-                    onPressed: !allPhotosAdded ||
-                            _isPreparingBodyPhotoBaseline
+                    onPressed: !allPhotosAdded || _isPreparingBodyPhotoBaseline
                         ? null
                         : _prepareBodyPhotoBaseline,
                     icon: _isPreparingBodyPhotoBaseline
                         ? const SizedBox(
                             width: 18,
                             height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                            ),
+                            child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Icon(
-                            Icons.auto_awesome_outlined,
-                          ),
+                        : const Icon(Icons.auto_awesome_outlined),
                     label: Text(
                       _isPreparingBodyPhotoBaseline
                           ? 'Preparing...'
                           : _bodyPhotoBaselineReady
-                              ? 'Baseline Ready'
-                              : 'Prepare Baseline',
+                          ? 'Baseline Ready'
+                          : 'Prepare Baseline',
                     ),
                   ),
                 ),
@@ -3261,9 +3064,7 @@ String _measurementSystem = 'metric';
         color: AppTheme.background,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: hasPhoto
-              ? AppTheme.primaryGreen
-              : AppTheme.border,
+          color: hasPhoto ? AppTheme.primaryGreen : AppTheme.border,
         ),
       ),
       child: Row(
@@ -3274,18 +3075,11 @@ String _measurementSystem = 'metric';
               width: 86,
               height: 110,
               child: hasPhoto
-                  ? Image.memory(
-                      bytes,
-                      fit: BoxFit.cover,
-                    )
+                  ? Image.memory(bytes, fit: BoxFit.cover)
                   : Container(
                       color: AppTheme.calorieCard,
                       alignment: Alignment.center,
-                      child: Icon(
-                        icon,
-                        size: 38,
-                        color: AppTheme.primaryGreen,
-                      ),
+                      child: Icon(icon, size: 38, color: AppTheme.primaryGreen),
                     ),
             ),
           ),
@@ -3322,14 +3116,10 @@ String _measurementSystem = 'metric';
                     _showBodyPhotoSourceSheet(title);
                   },
                   icon: Icon(
-                    hasPhoto
-                        ? Icons.refresh
-                        : Icons.add_a_photo_outlined,
+                    hasPhoto ? Icons.refresh : Icons.add_a_photo_outlined,
                     size: 18,
                   ),
-                  label: Text(
-                    hasPhoto ? 'Replace Photo' : 'Add Photo',
-                  ),
+                  label: Text(hasPhoto ? 'Replace Photo' : 'Add Photo'),
                 ),
               ],
             ),
@@ -3343,21 +3133,20 @@ String _measurementSystem = 'metric';
     final String height = _foundationHeightSummary();
     final String currentWeight =
         '${_weightController.text.trim()} ${_isMetric ? 'kg' : 'lb'}';
-    final String targetWeight =
-        _targetWeightController.text.trim().isEmpty
-            ? 'Not set'
-            : '${_targetWeightController.text.trim()} ${_isMetric ? 'kg' : 'lb'}';
+    final String targetWeight = _targetWeightController.text.trim().isEmpty
+        ? 'Not set'
+        : '${_targetWeightController.text.trim()} ${_isMetric ? 'kg' : 'lb'}';
 
     final String photoSummary =
         _frontBodyPhoto != null ||
-                _sideBodyPhoto != null ||
-                _backBodyPhoto != null
-            ? [
-                if (_frontBodyPhoto != null) 'Front',
-                if (_sideBodyPhoto != null) 'Side',
-                if (_backBodyPhoto != null) 'Back',
-              ].join(' · ')
-            : 'Skipped';
+            _sideBodyPhoto != null ||
+            _backBodyPhoto != null
+        ? [
+            if (_frontBodyPhoto != null) 'Front',
+            if (_sideBodyPhoto != null) 'Side',
+            if (_backBodyPhoto != null) 'Back',
+          ].join(' · ')
+        : 'Skipped';
 
     return SingleChildScrollView(
       key: const ValueKey<String>('finish'),
@@ -3432,10 +3221,7 @@ String _measurementSystem = 'metric';
             icon: Icons.directions_walk_outlined,
             title: 'Lifestyle',
             rows: [
-              (
-                'Activity',
-                _foundationAnswer(_lifestyleAnswers, 'activity'),
-              ),
+              ('Activity', _foundationAnswer(_lifestyleAnswers, 'activity')),
               (
                 'Training Experience',
                 _foundationAnswer(_lifestyleAnswers, 'experience'),
@@ -3450,10 +3236,7 @@ String _measurementSystem = 'metric';
                     ? 'Not set'
                     : _selectedEquipment.join(' · '),
               ),
-              (
-                'Injuries',
-                _foundationInjurySummary(),
-              ),
+              ('Injuries', _foundationInjurySummary()),
               (
                 'Main Obstacle',
                 _foundationAnswer(_lifestyleAnswers, 'obstacle'),
@@ -3475,9 +3258,7 @@ String _measurementSystem = 'metric';
               ),
               (
                 'Meals',
-                _selectedMeals.isEmpty
-                    ? 'Not set'
-                    : _selectedMeals.join(' · '),
+                _selectedMeals.isEmpty ? 'Not set' : _selectedMeals.join(' · '),
               ),
               (
                 'Allergies',
@@ -3521,8 +3302,8 @@ String _measurementSystem = 'metric';
                 _bodyPhotoBaselineReady
                     ? 'Ready'
                     : photoSummary == 'Skipped'
-                        ? 'Not created'
-                        : 'Not prepared yet',
+                    ? 'Not created'
+                    : 'Not prepared yet',
               ),
             ],
           ),
@@ -3576,20 +3357,14 @@ String _measurementSystem = 'metric';
       decoration: BoxDecoration(
         color: AppTheme.background,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: AppTheme.border,
-        ),
+        border: Border.all(color: AppTheme.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(
-                icon,
-                size: 20,
-                color: AppTheme.primaryGreen,
-              ),
+              Icon(icon, size: 20, color: AppTheme.primaryGreen),
               const SizedBox(width: 9),
               Text(
                 title,
@@ -3639,10 +3414,7 @@ String _measurementSystem = 'metric';
     );
   }
 
-  String _foundationAnswer(
-    Map<String, String> source,
-    String key,
-  ) {
+  String _foundationAnswer(Map<String, String> source, String key) {
     return source[key] ?? 'Not set';
   }
 
@@ -3678,9 +3450,7 @@ String _measurementSystem = 'metric';
         '${inches.isEmpty ? '0' : inches} in';
   }
 
-  String _measurementSummary(
-    TextEditingController controller,
-  ) {
+  String _measurementSummary(TextEditingController controller) {
     final String value = controller.text.trim();
 
     if (value.isEmpty) {
@@ -3714,8 +3484,7 @@ String _measurementSystem = 'metric';
               height: 76,
               decoration: BoxDecoration(
                 color: AppTheme.calorieCard,
-                borderRadius:
-                    BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(22),
               ),
               alignment: Alignment.center,
               child: Icon(
@@ -3756,29 +3525,22 @@ String _measurementSystem = 'metric';
     required String description,
   }) {
     return Row(
-      crossAxisAlignment:
-          CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
           width: 54,
           height: 54,
           decoration: BoxDecoration(
             color: AppTheme.calorieCard,
-            borderRadius:
-                BorderRadius.circular(17),
+            borderRadius: BorderRadius.circular(17),
           ),
           alignment: Alignment.center,
-          child: Icon(
-            icon,
-            color: AppTheme.primaryGreen,
-            size: 28,
-          ),
+          child: Icon(icon, color: AppTheme.primaryGreen, size: 28),
         ),
         const SizedBox(width: 15),
         Expanded(
           child: Column(
-            crossAxisAlignment:
-                CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 title,
@@ -3804,10 +3566,7 @@ String _measurementSystem = 'metric';
     );
   }
 
-  Widget _buildFieldLabel({
-    required String label,
-    required bool required,
-  }) {
+  Widget _buildFieldLabel({required String label, required bool required}) {
     return Row(
       children: [
         Text(
@@ -3824,9 +3583,7 @@ String _measurementSystem = 'metric';
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w600,
-            color: required
-                ? AppTheme.primaryGreen
-                : AppTheme.textSecondary,
+            color: required ? AppTheme.primaryGreen : AppTheme.textSecondary,
           ),
         ),
       ],
@@ -3842,55 +3599,32 @@ String _measurementSystem = 'metric';
       suffixText: suffixText,
       filled: true,
       fillColor: AppTheme.background,
-      contentPadding:
-          const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 16,
-      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       border: OutlineInputBorder(
-        borderRadius:
-            BorderRadius.circular(16),
-        borderSide: const BorderSide(
-          color: AppTheme.border,
-        ),
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: AppTheme.border),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius:
-            BorderRadius.circular(16),
-        borderSide: const BorderSide(
-          color: AppTheme.border,
-        ),
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: AppTheme.border),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius:
-            BorderRadius.circular(16),
-        borderSide: const BorderSide(
-          color: AppTheme.primaryGreen,
-          width: 1.5,
-        ),
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: AppTheme.primaryGreen, width: 1.5),
       ),
       errorBorder: OutlineInputBorder(
-        borderRadius:
-            BorderRadius.circular(16),
-        borderSide: const BorderSide(
-          color: Colors.redAccent,
-        ),
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: Colors.redAccent),
       ),
-      focusedErrorBorder:
-          OutlineInputBorder(
-        borderRadius:
-            BorderRadius.circular(16),
-        borderSide: const BorderSide(
-          color: Colors.redAccent,
-          width: 1.5,
-        ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: Colors.redAccent, width: 1.5),
       ),
     );
   }
 
   String? _validateAge(String? value) {
-    final int? age =
-        int.tryParse(value?.trim() ?? '');
+    final int? age = int.tryParse(value?.trim() ?? '');
 
     if (age == null) {
       return 'Please enter your age.';
@@ -3904,8 +3638,7 @@ String _measurementSystem = 'metric';
   }
 
   String? _validateHeightCm(String? value) {
-    final double? height =
-        double.tryParse(value?.trim() ?? '');
+    final double? height = double.tryParse(value?.trim() ?? '');
 
     if (height == null) {
       return 'Please enter your height.';
@@ -3919,8 +3652,7 @@ String _measurementSystem = 'metric';
   }
 
   String? _validateHeightFeet(String? value) {
-    final int? feet =
-        int.tryParse(value?.trim() ?? '');
+    final int? feet = int.tryParse(value?.trim() ?? '');
 
     if (feet == null) {
       return 'Required.';
@@ -3933,11 +3665,8 @@ String _measurementSystem = 'metric';
     return null;
   }
 
-  String? _validateHeightInches(
-    String? value,
-  ) {
-    final int? inches =
-        int.tryParse(value?.trim() ?? '');
+  String? _validateHeightInches(String? value) {
+    final int? inches = int.tryParse(value?.trim() ?? '');
 
     if (inches == null) {
       return 'Required.';
@@ -3951,8 +3680,7 @@ String _measurementSystem = 'metric';
   }
 
   String? _validateWeight(String? value) {
-    final double? weight =
-        double.tryParse(value?.trim() ?? '');
+    final double? weight = double.tryParse(value?.trim() ?? '');
 
     if (weight == null) {
       return 'Please enter your weight.';
@@ -3971,9 +3699,7 @@ String _measurementSystem = 'metric';
     return null;
   }
 
-  String? _validateOptionalWeight(
-    String? value,
-  ) {
+  String? _validateOptionalWeight(String? value) {
     final String text = value?.trim() ?? '';
 
     if (text.isEmpty) {
@@ -4013,7 +3739,6 @@ String _measurementSystem = 'metric';
         'will be added in the next stage.';
   }
 }
-
 
 class _NutritionQuestion {
   final String keyName;
@@ -4078,15 +3803,11 @@ class _SelectionCard extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: selected
-                ? AppTheme.primaryGreen.withValues(
-                    alpha: 0.1,
-                  )
+                ? AppTheme.primaryGreen.withValues(alpha: 0.1)
                 : AppTheme.background,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: selected
-                  ? AppTheme.primaryGreen
-                  : AppTheme.border,
+              color: selected ? AppTheme.primaryGreen : AppTheme.border,
               width: selected ? 1.5 : 1,
             ),
           ),

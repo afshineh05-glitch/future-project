@@ -4,6 +4,39 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:future_project/models/my_why_entry.dart';
 
 void main() {
+  test('My Why camera recording is configured on all release platforms', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    final androidBuild = File(
+      'android/app/build.gradle.kts',
+    ).readAsStringSync();
+    final iosInfo = File('ios/Runner/Info.plist').readAsStringSync();
+
+    expect(pubspec, contains('camera: ^0.12.2'));
+    expect(pubspec, contains('camera_windows: ^0.3.1'));
+    expect(pubspec, contains('file_selector: ^1.0.4'));
+    expect(pubspec, contains('media_kit_video: ^2.0.1'));
+    expect(pubspec, contains('media_kit_libs_windows_video: ^1.0.11'));
+    expect(pubspec, isNot(contains('media_kit_libs_windows_audio:')));
+    expect(androidBuild, contains('minSdk = 24'));
+    expect(iosInfo, contains('NSCameraUsageDescription'));
+    expect(iosInfo, contains('NSMicrophoneUsageDescription'));
+  });
+
+  test('shared services avoid unsupported Web platform calls', () {
+    final aiService = File('lib/services/ai_service.dart').readAsStringSync();
+    final bleFactory = File(
+      'lib/services/ble/ble_transport_factory.dart',
+    ).readAsStringSync();
+    final myWhy = File('lib/widgets/my_why_section.dart').readAsStringSync();
+
+    expect(aiService, isNot(contains("import 'dart:io'")));
+    expect(aiService, contains('on http.ClientException'));
+    expect(bleFactory, contains('final platform = kIsWeb'));
+    expect(myWhy, contains('createVoicePlaybackBytes(recording)'));
+    expect(myWhy, contains('createMediaObjectUrl(bytes, mimeType)'));
+    expect(myWhy, contains('media_video.Video(controller: videoController)'));
+  });
+
   test('voice history schema is owner-only and stores encrypted envelopes', () {
     final sql = File(
       'supabase/migrations/202609040001_add_my_why_voice_history_v1.sql',
@@ -42,7 +75,16 @@ void main() {
   test('voice UI exposes history, pause, progress, and seek', () {
     final widget = File('lib/widgets/my_why_section.dart').readAsStringSync();
 
-    expect(widget, contains("'Add Voice'"));
+    expect(widget, contains("'Record Voice'"));
+    expect(widget, contains("'Record Video'"));
+    expect(widget, contains("'Upload Media'"));
+    expect(widget, contains('cam.availableCameras()'));
+    expect(widget, contains('cam.CameraPreview(_controller)'));
+    expect(widget, contains('_controller.startVideoRecording()'));
+    expect(widget, contains('_controller.stopVideoRecording()'));
+    expect(widget, contains('openFile('));
+    expect(widget, contains('_saveUploadedVoice'));
+    expect(widget, contains('_savePickedVideo'));
     expect(widget, isNot(contains("'Replace Voice'")));
     expect(widget, contains('_voiceRecordings.map(_voiceRecordingCard)'));
     expect(widget, contains('Icons.pause_rounded'));

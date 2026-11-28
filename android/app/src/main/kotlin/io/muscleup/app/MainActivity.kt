@@ -1,4 +1,4 @@
-package com.example.future_project
+package io.muscleup.app
 
 import io.flutter.embedding.android.FlutterActivity
 

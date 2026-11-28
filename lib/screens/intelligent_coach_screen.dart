@@ -8,6 +8,7 @@ import 'package:future_project/screens/todays_coach_screen.dart';
 import 'package:future_project/screens/training_plan_screen.dart';
 import 'package:future_project/screens/weekly_coach_screen.dart';
 import 'package:future_project/theme/app_theme.dart';
+import 'package:future_project/services/measurement_completion_service.dart';
 
 class IntelligentCoachScreen extends StatefulWidget {
   const IntelligentCoachScreen({super.key});
@@ -20,6 +21,7 @@ class _IntelligentCoachScreenState extends State<IntelligentCoachScreen> {
   bool _isLoadingFoundation = true;
   int _foundationProgress = 0;
   bool _foundationCompleted = false;
+  bool _measurementsRequired = false;
 
   @override
   void initState() {
@@ -43,11 +45,10 @@ class _IntelligentCoachScreenState extends State<IntelligentCoachScreen> {
     }
 
     try {
-      final Map<String, dynamic>? row = await supabase
-          .from('user_foundations')
-          .select('completion_percent, is_completed')
-          .eq('user_id', user.id)
-          .maybeSingle();
+      final Map<String, dynamic>? row = await _readFoundationStatus(
+        supabase,
+        user.id,
+      );
 
       if (!mounted) return;
 
@@ -55,6 +56,9 @@ class _IntelligentCoachScreenState extends State<IntelligentCoachScreen> {
         _foundationProgress =
             (row?['completion_percent'] as num?)?.toInt() ?? 0;
         _foundationCompleted = row?['is_completed'] == true;
+        _measurementsRequired = MeasurementCompletionStatus.fromRow(
+          row,
+        ).isExpiredAt(DateTime.now());
         _isLoadingFoundation = false;
       });
     } catch (_) {
@@ -69,6 +73,28 @@ class _IntelligentCoachScreenState extends State<IntelligentCoachScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not load My Foundation status.')),
       );
+    }
+  }
+
+  Future<Map<String, dynamic>?> _readFoundationStatus(
+    SupabaseClient supabase,
+    String userId,
+  ) async {
+    try {
+      return await supabase
+          .from('user_foundations')
+          .select(
+            'completion_percent, is_completed, measurements_skipped_at, measurements_due_at, measurements_completed_at',
+          )
+          .eq('user_id', userId)
+          .maybeSingle();
+    } on PostgrestException catch (error) {
+      if (!isMissingMeasurementBackend(error)) rethrow;
+      return supabase
+          .from('user_foundations')
+          .select('completion_percent, is_completed')
+          .eq('user_id', userId)
+          .maybeSingle();
     }
   }
 
@@ -152,6 +178,20 @@ class _IntelligentCoachScreenState extends State<IntelligentCoachScreen> {
       );
       return;
     }
+    if (_measurementsRequired) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Add your measurements before opening Body Progress.',
+          ),
+          action: SnackBarAction(
+            label: 'Complete Now',
+            onPressed: _openFoundation,
+          ),
+        ),
+      );
+      return;
+    }
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const BodyProgressScreen()),
@@ -189,61 +229,104 @@ class _IntelligentCoachScreenState extends State<IntelligentCoachScreen> {
               onTap: _openFoundation,
             ),
             const SizedBox(height: 24),
-            _CoachModuleCard(
-              icon: Icons.auto_awesome_outlined,
-              title: 'Today’s Coach',
-              subtitle: 'Daily guidance based on your progress.',
-              locked: !_foundationCompleted,
-              onTap: _openTodaysCoach,
-            ),
-            const SizedBox(height: 14),
-            _CoachModuleCard(
-              icon: Icons.calendar_view_week_outlined,
-              title: 'Weekly Coach',
-              subtitle: 'One priority and a practical plan for this week.',
-              locked: !_foundationCompleted,
-              onTap: _openWeeklyCoach,
-            ),
-            const SizedBox(height: 14),
-            _CoachModuleCard(
-              icon: Icons.fitness_center_outlined,
-              title: 'Training Plan',
-              subtitle: 'Your personalized workout program.',
-              locked: !_foundationCompleted,
-              onTap: _openTrainingPlan,
-            ),
-            const SizedBox(height: 14),
-            _CoachModuleCard(
-              icon: Icons.restaurant_menu_outlined,
-              title: 'Nutrition Plan',
-              subtitle: 'Meals and nutrition for your goal.',
-              locked: !_foundationCompleted,
-              onTap: _openNutrition,
-            ),
-            const SizedBox(height: 14),
-            _CoachModuleCard(
-              icon: Icons.insights_outlined,
-              title: 'Body Progress',
-              subtitle: 'Check in on your measurements every 3 weeks.',
-              locked: !_foundationCompleted,
-              onTap: _openBodyProgress,
-            ),
-            const SizedBox(height: 14),
-            _CoachModuleCard(
-              icon: Icons.chat_bubble_outline,
-              title: 'Chat with Coach',
-              subtitle: 'Ask your AI Coach anything.',
-              locked: !_foundationCompleted,
-            ),
-            const SizedBox(height: 14),
-            const _CoachModuleCard(
-              icon: Icons.settings_outlined,
-              title: 'Coach Settings',
-              subtitle: 'Adjust coaching style and preferences.',
-              locked: false,
-            ),
+            if (_isLoadingFoundation)
+              const _CoachModulesLoading()
+            else ...[
+              _CoachModuleCard(
+                icon: Icons.auto_awesome_outlined,
+                title: 'Today’s Coach',
+                subtitle: 'Daily guidance based on your progress.',
+                locked: !_foundationCompleted,
+                onTap: _openTodaysCoach,
+              ),
+              const SizedBox(height: 14),
+              _CoachModuleCard(
+                icon: Icons.calendar_view_week_outlined,
+                title: 'Weekly Coach',
+                subtitle: 'One priority and a practical plan for this week.',
+                locked: !_foundationCompleted,
+                onTap: _openWeeklyCoach,
+              ),
+              const SizedBox(height: 14),
+              _CoachModuleCard(
+                icon: Icons.fitness_center_outlined,
+                title: 'Training Plan',
+                subtitle: 'Your personalized workout program.',
+                locked: !_foundationCompleted,
+                onTap: _openTrainingPlan,
+              ),
+              const SizedBox(height: 14),
+              _CoachModuleCard(
+                icon: Icons.restaurant_menu_outlined,
+                title: 'Nutrition Plan',
+                subtitle: 'Meals and nutrition for your goal.',
+                locked: !_foundationCompleted,
+                onTap: _openNutrition,
+              ),
+              const SizedBox(height: 14),
+              _CoachModuleCard(
+                icon: Icons.insights_outlined,
+                title: 'Body Progress',
+                subtitle: 'Check in on your measurements every 3 weeks.',
+                locked: !_foundationCompleted,
+                onTap: _openBodyProgress,
+              ),
+              const SizedBox(height: 14),
+              _CoachModuleCard(
+                icon: Icons.chat_bubble_outline,
+                title: 'Chat with Coach',
+                subtitle: 'Ask your AI Coach anything.',
+                locked: !_foundationCompleted,
+              ),
+              const SizedBox(height: 14),
+              const _CoachModuleCard(
+                icon: Icons.settings_outlined,
+                title: 'Coach Settings',
+                subtitle: 'Adjust coaching style and preferences.',
+                locked: false,
+              ),
+            ],
             const SizedBox(height: 32),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CoachModulesLoading extends StatelessWidget {
+  const _CoachModulesLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: List<Widget>.generate(
+        5,
+        (index) => Padding(
+          padding: EdgeInsets.only(bottom: index == 4 ? 0 : 14),
+          child: Container(
+            height: 88,
+            decoration: BoxDecoration(
+              color: AppTheme.card,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppTheme.border),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 22),
+            child: const Row(
+              children: [
+                SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(width: 18),
+                Text(
+                  'Loading personalized coach module...',
+                  style: TextStyle(color: AppTheme.textSecondary),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

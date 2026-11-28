@@ -1,4 +1,9 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:media_kit/media_kit.dart' as media_kit;
+import 'package:media_kit_video/media_kit_video.dart' as media_video;
 import 'package:video_player/video_player.dart';
 
 import 'package:future_project/services/exercise_video_service.dart';
@@ -15,16 +20,15 @@ class ExerciseVideoPlayer extends StatefulWidget {
   });
 
   @override
-  State<ExerciseVideoPlayer> createState() =>
-      _ExerciseVideoPlayerState();
+  State<ExerciseVideoPlayer> createState() => _ExerciseVideoPlayerState();
 }
 
-class _ExerciseVideoPlayerState
-    extends State<ExerciseVideoPlayer> {
-  final ExerciseVideoService _videoService =
-      ExerciseVideoService();
+class _ExerciseVideoPlayerState extends State<ExerciseVideoPlayer> {
+  final ExerciseVideoService _videoService = ExerciseVideoService();
 
   VideoPlayerController? _controller;
+  media_kit.Player? _windowsPlayer;
+  media_video.VideoController? _windowsVideoController;
   ExerciseVideoSource? _source;
   bool _loading = true;
   String? _playerError;
@@ -36,9 +40,7 @@ class _ExerciseVideoPlayerState
   }
 
   @override
-  void didUpdateWidget(
-    covariant ExerciseVideoPlayer oldWidget,
-  ) {
+  void didUpdateWidget(covariant ExerciseVideoPlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
 
     if (oldWidget.exerciseName != widget.exerciseName ||
@@ -73,6 +75,21 @@ class _ExerciseVideoPlayerState
     }
 
     try {
+      if (!kIsWeb && Platform.isWindows) {
+        media_kit.MediaKit.ensureInitialized();
+        final player = media_kit.Player();
+        final videoController = media_video.VideoController(player);
+        await player.setPlaylistMode(media_kit.PlaylistMode.loop);
+        await player.open(media_kit.Media(source.url!), play: false);
+        if (!mounted) {
+          await player.dispose();
+          return;
+        }
+        _windowsPlayer = player;
+        _windowsVideoController = videoController;
+        setState(() => _loading = false);
+        return;
+      }
       final controller = VideoPlayerController.networkUrl(
         Uri.parse(source.url!),
       );
@@ -93,16 +110,14 @@ class _ExerciseVideoPlayerState
     } catch (_) {
       setState(() {
         _loading = false;
-        _playerError =
-            'The exercise video could not be loaded.';
+        _playerError = 'The exercise video could not be loaded.';
       });
     }
   }
 
   void _togglePlayback() {
     final controller = _controller;
-    if (controller == null ||
-        !controller.value.isInitialized) {
+    if (controller == null || !controller.value.isInitialized) {
       return;
     }
 
@@ -117,11 +132,15 @@ class _ExerciseVideoPlayerState
 
   Future<void> _disposeController() async {
     final controller = _controller;
+    final windowsPlayer = _windowsPlayer;
     _controller = null;
+    _windowsPlayer = null;
+    _windowsVideoController = null;
 
     if (controller != null) {
       await controller.dispose();
     }
+    await windowsPlayer?.dispose();
   }
 
   @override
@@ -136,9 +155,7 @@ class _ExerciseVideoPlayerState
       return _shell(
         child: const SizedBox(
           height: 230,
-          child: Center(
-            child: CircularProgressIndicator(),
-          ),
+          child: Center(child: CircularProgressIndicator()),
         ),
       );
     }
@@ -165,20 +182,45 @@ class _ExerciseVideoPlayerState
 
     final controller = _controller;
 
-    if (controller == null ||
-        !controller.value.isInitialized) {
-      return _placeholder(
-        icon: Icons.play_circle_outline_rounded,
-        title: 'Video unavailable',
-        message:
-            'A video URL exists, but the player could not initialize it.',
+    final windowsController = _windowsVideoController;
+    if (windowsController != null) {
+      return _shell(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: media_video.Video(controller: windowsController),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              source.provider == 'stored'
+                  ? 'Licensed exercise video'
+                  : 'MoveKit exercise video',
+              style: const TextStyle(
+                color: AppTheme.textSecondary,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
       );
     }
 
-    final aspectRatio =
-        controller.value.aspectRatio > 0
-            ? controller.value.aspectRatio
-            : 16 / 9;
+    if (controller == null || !controller.value.isInitialized) {
+      return _placeholder(
+        icon: Icons.play_circle_outline_rounded,
+        title: 'Video unavailable',
+        message: 'A video URL exists, but the player could not initialize it.',
+      );
+    }
+
+    final aspectRatio = controller.value.aspectRatio > 0
+        ? controller.value.aspectRatio
+        : 16 / 9;
 
     return _shell(
       child: Column(
@@ -199,20 +241,13 @@ class _ExerciseVideoPlayerState
                         onTap: _togglePlayback,
                         child: Center(
                           child: AnimatedOpacity(
-                            opacity:
-                                controller.value.isPlaying
-                                    ? 0
-                                    : 1,
-                            duration:
-                                const Duration(
-                                  milliseconds: 180,
-                                ),
+                            opacity: controller.value.isPlaying ? 0 : 1,
+                            duration: const Duration(milliseconds: 180),
                             child: Container(
                               width: 62,
                               height: 62,
                               decoration: BoxDecoration(
-                                color: Colors.black
-                                    .withValues(alpha: .55),
+                                color: Colors.black.withValues(alpha: .55),
                                 shape: BoxShape.circle,
                               ),
                               child: const Icon(
@@ -246,10 +281,7 @@ class _ExerciseVideoPlayerState
                 child: VideoProgressIndicator(
                   controller,
                   allowScrubbing: true,
-                  padding:
-                      const EdgeInsets.symmetric(
-                        vertical: 12,
-                      ),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
                 ),
               ),
             ],
@@ -259,10 +291,7 @@ class _ExerciseVideoPlayerState
             source.provider == 'stored'
                 ? 'Licensed exercise video'
                 : 'MoveKit exercise video',
-            style: const TextStyle(
-              color: AppTheme.textSecondary,
-              fontSize: 12,
-            ),
+            style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
           ),
         ],
       ),
@@ -283,11 +312,7 @@ class _ExerciseVideoPlayerState
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  icon,
-                  size: 56,
-                  color: AppTheme.primaryGreen,
-                ),
+                Icon(icon, size: 56, color: AppTheme.primaryGreen),
                 const SizedBox(height: 14),
                 Text(
                   title,
@@ -315,18 +340,14 @@ class _ExerciseVideoPlayerState
     );
   }
 
-  Widget _shell({
-    required Widget child,
-  }) {
+  Widget _shell({required Widget child}) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppTheme.card,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: AppTheme.border,
-        ),
+        border: Border.all(color: AppTheme.border),
       ),
       child: child,
     );

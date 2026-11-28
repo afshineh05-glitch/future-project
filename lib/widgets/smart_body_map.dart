@@ -41,7 +41,11 @@ class SmartBodyMap extends StatelessWidget {
   };
 
   static String _canonical(String raw) {
-    String value = raw.trim().toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
+    String value = raw
+        .trim()
+        .toLowerCase()
+        .replaceAll('-', '_')
+        .replaceAll(' ', '_');
 
     const Map<String, String> aliases = <String, String>{
       'quadriceps': 'quads',
@@ -49,12 +53,20 @@ class SmartBodyMap extends StatelessWidget {
       'glute': 'glutes',
       'hamstring': 'hamstrings',
       'front_delt': 'front_delts',
+      'anterior_deltoid': 'front_delts',
+      'anterior_deltoids': 'front_delts',
       'side_delt': 'side_delts',
+      'lateral_deltoid': 'side_delts',
+      'lateral_deltoids': 'side_delts',
       'rear_delt': 'rear_delts',
+      'posterior_deltoid': 'rear_delts',
+      'posterior_deltoids': 'rear_delts',
       'lowerback': 'lower_back',
+      'spinal_erectors': 'lower_back',
       'upperback': 'upper_back',
       'hip_flexor': 'hip_flexors',
       'calf': 'calves',
+      'tibialis_anterior': 'calves',
       'abs': 'core',
     };
 
@@ -73,17 +85,20 @@ class SmartBodyMap extends StatelessWidget {
     return _labels[id] ??
         id
             .split('_')
-            .map((String part) =>
-                part.isEmpty ? part : '${part[0].toUpperCase()}${part.substring(1)}')
+            .map(
+              (String part) => part.isEmpty
+                  ? part
+                  : '${part[0].toUpperCase()}${part.substring(1)}',
+            )
             .join(' ');
   }
 
   @override
   Widget build(BuildContext context) {
     final List<String> primary = _clean(primaryMuscles);
-    final List<String> secondary = _clean(secondaryMuscles)
-        .where((String id) => !primary.contains(id))
-        .toList();
+    final List<String> secondary = _clean(
+      secondaryMuscles,
+    ).where((String id) => !primary.contains(id)).toList();
 
     return Container(
       width: double.infinity,
@@ -105,11 +120,7 @@ class SmartBodyMap extends StatelessWidget {
         children: <Widget>[
           Row(
             children: <Widget>[
-              const Icon(
-                Icons.my_location_rounded,
-                color: _primary,
-                size: 24,
-              ),
+              const Icon(Icons.my_location_rounded, color: _primary, size: 24),
               const SizedBox(width: 9),
               const Text(
                 'Target Muscles',
@@ -223,21 +234,36 @@ class _AnatomyFigure extends StatelessWidget {
 
   bool _hasAsset(String id) {
     const Set<String> front = <String>{
-      'chest','front_delts','side_delts','biceps','forearms','core',
-      'obliques','quads','adductors','hip_flexors','calves',
+      'chest',
+      'front_delts',
+      'side_delts',
+      'biceps',
+      'forearms',
+      'core',
+      'obliques',
+      'quads',
+      'adductors',
+      'hip_flexors',
+      'calves',
     };
     const Set<String> back = <String>{
-      'rear_delts','triceps','forearms','traps','upper_back','lats',
-      'lower_back','glutes','hamstrings','calves','core','obliques',
+      'rear_delts',
+      'triceps',
+      'forearms',
+      'traps',
+      'upper_back',
+      'lats',
+      'lower_back',
+      'glutes',
+      'hamstrings',
+      'calves',
+      'core',
+      'obliques',
     };
     return side == _BodySide.front ? front.contains(id) : back.contains(id);
   }
 
-  Widget _layer(
-    String id,
-    Color color, {
-    required double opacity,
-  }) {
+  Widget _layer(String id, Color color, {required double opacity}) {
     return Positioned.fill(
       child: IgnorePointer(
         child: Opacity(
@@ -245,10 +271,7 @@ class _AnatomyFigure extends StatelessWidget {
           child: ColorFiltered(
             // Multiply preserves the anatomical shading underneath instead of
             // painting a flat sticker-like color over the body.
-            colorFilter: ColorFilter.mode(
-              color,
-              BlendMode.modulate,
-            ),
+            colorFilter: ColorFilter.mode(color, BlendMode.modulate),
             child: Image.asset(
               'assets/anatomy/${id}_$_suffix.png',
               fit: BoxFit.contain,
@@ -275,16 +298,11 @@ class _AnatomyFigure extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 8,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
             color: const Color(0xFFFBFCFC),
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: const Color(0xFFF0F2F3),
-            ),
+            border: Border.all(color: const Color(0xFFF0F2F3)),
           ),
           child: AspectRatio(
             aspectRatio: 0.47,
@@ -297,19 +315,17 @@ class _AnatomyFigure extends StatelessWidget {
                   filterQuality: FilterQuality.high,
                   isAntiAlias: true,
                 ),
-                ...secondary.where(_hasAsset).map(
-                      (String id) => _layer(
-                        id,
-                        SmartBodyMap._secondary,
-                        opacity: 0.50,
-                      ),
+                ...secondary
+                    .where(_hasAsset)
+                    .map(
+                      (String id) =>
+                          _layer(id, SmartBodyMap._secondary, opacity: 0.50),
                     ),
-                ...primary.where(_hasAsset).map(
-                      (String id) => _layer(
-                        id,
-                        SmartBodyMap._primary,
-                        opacity: 0.74,
-                      ),
+                ...primary
+                    .where(_hasAsset)
+                    .map(
+                      (String id) =>
+                          _layer(id, SmartBodyMap._primary, opacity: 0.74),
                     ),
               ],
             ),
@@ -324,10 +340,7 @@ class _MuscleInfo extends StatelessWidget {
   final List<String> primary;
   final List<String> secondary;
 
-  const _MuscleInfo({
-    required this.primary,
-    required this.secondary,
-  });
+  const _MuscleInfo({required this.primary, required this.secondary});
 
   @override
   Widget build(BuildContext context) {
@@ -422,10 +435,7 @@ class _LegendDot extends StatelessWidget {
   final Color color;
   final String label;
 
-  const _LegendDot({
-    required this.color,
-    required this.label,
-  });
+  const _LegendDot({required this.color, required this.label});
 
   @override
   Widget build(BuildContext context) {
@@ -435,10 +445,7 @@ class _LegendDot extends StatelessWidget {
         Container(
           width: 10,
           height: 10,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-          ),
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 6),
         Text(

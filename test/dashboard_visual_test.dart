@@ -22,7 +22,6 @@ void main() {
     () async {
       expect(DashboardPresentation.stableHomeDestinationOrder, const [
         'Intelligent Coach',
-        'Wearables',
         'My Vision',
         'AI Calorie Magnifier',
       ]);
@@ -36,7 +35,7 @@ void main() {
       expect(source, contains('const CalorieScannerScreen()'));
       expect(source, isNot(contains('const TrainingPlanScreen()')));
       expect(source, isNot(contains('const NutritionHomeScreen()')));
-      expect(source, isNot(contains('const MyFoundationScreen()')));
+      expect(source, contains('const MyFoundationScreen(initialStep: 5)'));
       expect(source, isNot(contains('const BodyProgressScreen()')));
     },
   );
@@ -133,6 +132,7 @@ void main() {
             onWearables: () => taps.add('wearables'),
             onVision: () => taps.add('vision'),
             onCalorieMagnifier: () => taps.add('calorie'),
+            onProfile: () => taps.add('profile'),
             onSignOut: () => taps.add('sign-out'),
           ),
         ),
@@ -147,11 +147,11 @@ void main() {
         DashboardPresentation.preferredCardWidth,
       );
 
-      expect(find.byType(DashboardCard), findsNWidgets(4));
+      expect(find.byType(DashboardCard), findsNWidgets(3));
       expect(find.byKey(const Key('dashboard-card-vision')), findsOneWidget);
       expect(find.byKey(const Key('dashboard-vision-quote')), findsOneWidget);
       expect(find.text('Intelligent Coach'), findsNWidgets(2));
-      expect(find.text('Wearables'), findsNWidgets(2));
+      expect(find.text('Wearables'), findsNothing);
       expect(find.text('My Vision'), findsNWidgets(2));
       expect(find.text('AI Calorie Magnifier'), findsOneWidget);
 
@@ -171,9 +171,10 @@ void main() {
       );
       expect(
         (image.image as AssetImage).assetName,
-        'assets/images/muscleup_splash.png',
+        'assets/images/muscleup_dashboard_background.png',
       );
       expect(image.fit, BoxFit.cover);
+      expect(image.alignment, Alignment.center);
       expect(
         find.byKey(const Key('dashboard-asymmetric-overlay')),
         findsOneWidget,
@@ -181,7 +182,6 @@ void main() {
 
       final orderedKeys = [
         'dashboard-card-coach',
-        'dashboard-card-wearables',
         'dashboard-card-vision',
         'dashboard-card-calorie',
       ];
@@ -194,7 +194,14 @@ void main() {
         expect(inkWell, findsOneWidget, reason: '$key must be wholly tappable');
         tester.widget<InkWell>(inkWell).onTap!();
       }
-      expect(taps, ['coach', 'wearables', 'vision', 'calorie']);
+      expect(taps, ['coach', 'vision', 'calorie']);
+
+      final profileButton = tester.widget<IconButton>(
+        find.byKey(const Key('dashboard-profile-button')),
+      );
+      expect(profileButton.onPressed, isNotNull);
+      profileButton.onPressed!();
+      expect(taps.last, 'profile');
     },
   );
 }

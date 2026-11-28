@@ -280,7 +280,9 @@ class MyWhyService {
     }
   }
 
-  Future<String> createVoicePlaybackFile(MyWhyVoiceRecording recording) async {
+  Future<Uint8List> createVoicePlaybackBytes(
+    MyWhyVoiceRecording recording,
+  ) async {
     final user = _requireUser();
     if (recording.userId != user.id) throw const MyWhyAccessException();
     final key = recording.encryptionVersion == 1
@@ -289,7 +291,7 @@ class MyWhyService {
     final encrypted = await _supabase.storage
         .from(bucket)
         .download(recording.storagePath);
-    final clear = await _encryption.decryptBytes(
+    return _encryption.decryptBytes(
       payload: MyWhyEncryptedPayload.fromBase64(
         cipherText: base64Encode(encrypted),
         nonce: recording.encryptionNonce,
@@ -300,6 +302,10 @@ class MyWhyService {
       userId: user.id,
       purpose: MyWhyMediaKind.voice.name,
     );
+  }
+
+  Future<String> createVoicePlaybackFile(MyWhyVoiceRecording recording) async {
+    final clear = await createVoicePlaybackBytes(recording);
     final extension = Platform.isWindows
         ? 'aac'
         : _safeExtension(
@@ -394,6 +400,41 @@ class MyWhyService {
     await file.writeAsBytes(clear, flush: true);
     _temporaryPlaybackPaths.add(file.path);
     return file.path;
+  }
+
+  Future<Uint8List> createPlaybackBytes(
+    MyWhyEntry entry,
+    MyWhyMediaKind kind,
+  ) async {
+    final user = _requireUser();
+    if (entry.userId != user.id) throw const MyWhyAccessException();
+    final path = kind == MyWhyMediaKind.voice
+        ? entry.voiceStoragePath
+        : entry.videoStoragePath;
+    final nonce = kind == MyWhyMediaKind.voice
+        ? entry.voiceEncryptionNonce
+        : entry.videoEncryptionNonce;
+    final mac = kind == MyWhyMediaKind.voice
+        ? entry.voiceEncryptionMac
+        : entry.videoEncryptionMac;
+    if (path == null || nonce == null || mac == null) {
+      throw const MyWhyValidationException(
+        'This private media is unavailable.',
+      );
+    }
+    final key = await _keyForEntry(entry, user.id);
+    final encrypted = await _supabase.storage.from(bucket).download(path);
+    return _encryption.decryptBytes(
+      payload: MyWhyEncryptedPayload.fromBase64(
+        cipherText: base64Encode(encrypted),
+        nonce: nonce,
+        mac: mac,
+        version: entry.encryptionVersion,
+      ),
+      keyBytes: key,
+      userId: user.id,
+      purpose: kind.name,
+    );
   }
 
   Future<MyWhyEntry?> deleteVideo() async {

@@ -2029,45 +2029,47 @@ class _FutureSelfVisualPanel extends StatelessWidget {
             ),
           ),
         ),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: AspectRatio(
-            aspectRatio: 3 / 4,
-            child: ColoredBox(
-              color: AppTheme.visionCard,
-              child: imageBytes != null
-                  ? Image.memory(
-                      imageBytes!,
-                      fit: BoxFit.contain,
-                      alignment: Alignment.center,
-                      cacheWidth: 900,
-                      filterQuality: FilterQuality.medium,
-                    )
-                  : isLoading
-                  ? _loadingState()
-                  : errorText != null
-                  ? _errorState(errorText!)
-                  : imageUrl == null
-                  ? _placeholder()
-                  : Image.network(
-                      imageUrl!,
-                      fit: BoxFit.contain,
-                      alignment: Alignment.center,
-                      cacheWidth: 900,
-                      filterQuality: FilterQuality.medium,
-                      loadingBuilder: (context, child, progress) =>
-                          progress == null
-                          ? child
-                          : const ColoredBox(
-                              color: AppTheme.visionCard,
-                              child: Center(
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
+        LayoutBuilder(
+          builder: (context, constraints) => ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: AspectRatio(
+              aspectRatio: constraints.maxWidth >= 420 ? 4 / 3 : 3 / 4,
+              child: ColoredBox(
+                color: AppTheme.visionCard,
+                child: imageBytes != null
+                    ? Image.memory(
+                        imageBytes!,
+                        fit: BoxFit.contain,
+                        alignment: Alignment.center,
+                        cacheWidth: 900,
+                        filterQuality: FilterQuality.medium,
+                      )
+                    : isLoading
+                    ? _loadingState()
+                    : errorText != null
+                    ? _errorState(errorText!)
+                    : imageUrl == null
+                    ? _placeholder()
+                    : Image.network(
+                        imageUrl!,
+                        fit: BoxFit.contain,
+                        alignment: Alignment.center,
+                        cacheWidth: 900,
+                        filterQuality: FilterQuality.medium,
+                        loadingBuilder: (context, child, progress) =>
+                            progress == null
+                            ? child
+                            : const ColoredBox(
+                                color: AppTheme.visionCard,
+                                child: Center(
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
                                 ),
                               ),
-                            ),
-                      errorBuilder: (_, _, _) => _placeholder(),
-                    ),
+                        errorBuilder: (_, _, _) => _placeholder(),
+                      ),
+              ),
             ),
           ),
         ),

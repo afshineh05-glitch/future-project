@@ -258,7 +258,7 @@ class _WearablesHubScreenState extends State<WearablesHubScreen> {
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFFEAF8F1), Color(0xFFD8F0E4)],
+          colors: [AppTheme.goldSurface, AppTheme.surface],
         ),
         borderRadius: BorderRadius.circular(28),
       ),
@@ -269,7 +269,7 @@ class _WearablesHubScreenState extends State<WearablesHubScreen> {
             width: 90,
             height: 90,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: .88),
+              color: AppTheme.charcoal.withValues(alpha: .88),
               shape: BoxShape.circle,
               boxShadow: const [
                 BoxShadow(
@@ -307,7 +307,7 @@ class _WearablesHubScreenState extends State<WearablesHubScreen> {
       decoration: BoxDecoration(
         color: AppTheme.card,
         borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: AppTheme.border),
+        border: Border.all(color: AppTheme.subtleBorder.withValues(alpha: .55)),
         boxShadow: const [
           BoxShadow(
             color: Color(0x0D172D26),
@@ -482,7 +482,9 @@ class _WearablesHubScreenState extends State<WearablesHubScreen> {
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppTheme.border),
+          border: Border.all(
+            color: AppTheme.subtleBorder.withValues(alpha: .55),
+          ),
         ),
         child: Row(
           children: [

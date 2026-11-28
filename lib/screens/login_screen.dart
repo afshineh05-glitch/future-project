@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../theme/app_theme.dart';
-import 'dashboard_screen.dart';
 import 'password_recovery_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -47,15 +46,14 @@ class _LoginScreenState extends State<LoginScreen> {
           .signInWithPassword(email: email, password: password);
 
       if (response.user == null) {
-        throw const AuthException('Sign in failed.');
+        throw const AuthException('Log in failed.');
       }
 
       if (!mounted) return;
 
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const DashboardScreen()),
-      );
+      // FutureProjectApp listens to Supabase auth changes and swaps the root
+      // destination. Returning to the root also removes the stale login route.
+      Navigator.of(context).popUntil((route) => route.isFirst);
     } on AuthException catch (error) {
       if (!mounted) return;
 
@@ -192,7 +190,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       )
                     : const Text(
-                        'Sign In',
+                        'Log In',
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,

@@ -1,11 +1,14 @@
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'package:future_project/config/meal_photo_config.dart';
 import 'package:future_project/screens/meal_analysis_result_screen.dart';
 import 'package:future_project/services/ai_service.dart';
+import 'package:future_project/services/image_metadata_stripper.dart';
 import 'package:future_project/services/meal_service.dart';
+import 'package:future_project/services/temporary_image_cleanup.dart';
 import 'package:future_project/theme/app_theme.dart';
 
 class CalorieScannerScreen extends StatefulWidget {
@@ -23,6 +26,7 @@ class _CalorieScannerScreenState extends State<CalorieScannerScreen> {
   final MealService _mealService = MealService();
 
   XFile? _selectedImage;
+  Uint8List? _selectedImageBytes;
   bool _isAnalyzing = false;
 
   late Future<List<Map<String, dynamic>>> _recentMealsFuture;
@@ -46,8 +50,12 @@ class _CalorieScannerScreenState extends State<CalorieScannerScreen> {
 
       if (image == null || !mounted) return;
 
+      final Uint8List bytes = await image.readAsBytes();
+      if (!mounted) return;
+
       setState(() {
         _selectedImage = image;
+        _selectedImageBytes = bytes;
       });
     } catch (error) {
       if (!mounted) return;
@@ -60,8 +68,9 @@ class _CalorieScannerScreenState extends State<CalorieScannerScreen> {
 
   Future<void> _openAnalysisResult() async {
     final XFile? selectedImage = _selectedImage;
+    final Uint8List? imageBytes = _selectedImageBytes;
 
-    if (selectedImage == null) {
+    if (selectedImage == null || imageBytes == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please select a meal photo first.')),
       );
@@ -75,15 +84,34 @@ class _CalorieScannerScreenState extends State<CalorieScannerScreen> {
     });
 
     try {
-      final File imageFile = File(selectedImage.path);
+      // Detect the real format from the file signature and remove EXIF/GPS
+      // and other metadata before the photo leaves the device (ADR 0017).
+      final MealImageFormat? format = ImageMetadataStripper.detect(imageBytes);
+      final Uint8List? cleanBytes = ImageMetadataStripper.strip(imageBytes);
+      if (format == null || cleanBytes == null) {
+        throw const AIServiceException(
+          message: 'Please use a JPEG, PNG or WebP photo.',
+        );
+      }
 
-      final result = await _aiService.analyzeMeal(imageFile);
+      final result = await _aiService.analyzeMeal(
+        imageBytes: cleanBytes,
+        mimeType: format.mimeType,
+      );
 
-      final String imageUrl = await _mealService.uploadMealImage(imageFile);
+      // Photo storage stays off until the private bucket is verified
+      // (MealPhotoConfig). The nutrition result is still saved.
+      final String storedImagePath = MealPhotoConfig.storeMealPhotos
+          ? await _mealService.uploadMealImage(
+              imageBytes: cleanBytes,
+              extension: format.extension,
+              contentType: format.mimeType,
+            )
+          : '';
 
       final analysisReference = await _mealService.saveMeal(
         result: result,
-        imagePath: imageUrl,
+        imagePath: storedImagePath,
       );
 
       if (!mounted) return;
@@ -96,7 +124,7 @@ class _CalorieScannerScreenState extends State<CalorieScannerScreen> {
         context,
         MaterialPageRoute(
           builder: (_) => MealAnalysisResultScreen(
-            imageFile: imageFile,
+            imageBytes: imageBytes,
             result: result,
             analysisReference: analysisReference,
           ),
@@ -126,6 +154,9 @@ class _CalorieScannerScreenState extends State<CalorieScannerScreen> {
         context,
       ).showSnackBar(SnackBar(content: Text('Meal analysis failed: $error')));
     } finally {
+      // Remove the picker's temporary copy (Android/iOS cache only); the
+      // preview keeps using the in-memory bytes.
+      await TemporaryImageCleanup.deletePickerCopy(selectedImage.path);
       if (mounted) {
         setState(() {
           _isAnalyzing = false;
@@ -139,6 +170,7 @@ class _CalorieScannerScreenState extends State<CalorieScannerScreen> {
 
     setState(() {
       _selectedImage = null;
+      _selectedImageBytes = null;
     });
   }
 
@@ -357,7 +389,7 @@ class _CalorieScannerScreenState extends State<CalorieScannerScreen> {
                   : () => _pickImage(ImageSource.gallery),
             ),
 
-            if (_selectedImage != null) ...[
+            if (_selectedImage != null && _selectedImageBytes != null) ...[
               const SizedBox(height: 30),
 
               Row(
@@ -387,8 +419,8 @@ class _CalorieScannerScreenState extends State<CalorieScannerScreen> {
 
               ClipRRect(
                 borderRadius: BorderRadius.circular(20),
-                child: Image.file(
-                  File(_selectedImage!.path),
+                child: Image.memory(
+                  _selectedImageBytes!,
                   width: double.infinity,
                   height: 280,
                   fit: BoxFit.cover,
@@ -495,7 +527,7 @@ class _RecentMealCard extends StatelessWidget {
 
     final String dateText = _formatDate(meal['created_at']?.toString());
 
-    final String imageUrl = meal['image_path']?.toString() ?? '';
+    final String storedImage = meal['image_path']?.toString() ?? '';
 
     return Container(
       width: double.infinity,
@@ -509,17 +541,10 @@ class _RecentMealCard extends StatelessWidget {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
-            child: imageUrl.startsWith('http')
-                ? Image.network(
-                    imageUrl,
-                    width: 64,
-                    height: 64,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) {
-                      return _buildFallbackImage();
-                    },
-                  )
-                : _buildFallbackImage(),
+            child: _MealThumbnail(
+              storedImage: storedImage,
+              fallback: _buildFallbackImage(),
+            ),
           ),
 
           const SizedBox(width: 16),
@@ -726,6 +751,60 @@ class _ActionCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Shows a meal photo thumbnail. Private photos (object paths) are resolved to
+/// 5-minute signed URLs; legacy public URLs are still displayed until they are
+/// migrated (ADR 0017); anything else shows the fallback.
+class _MealThumbnail extends StatefulWidget {
+  final String storedImage;
+  final Widget fallback;
+
+  const _MealThumbnail({required this.storedImage, required this.fallback});
+
+  @override
+  State<_MealThumbnail> createState() => _MealThumbnailState();
+}
+
+class _MealThumbnailState extends State<_MealThumbnail> {
+  late Future<String?> _url;
+
+  @override
+  void initState() {
+    super.initState();
+    _url = _resolve();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MealThumbnail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.storedImage != widget.storedImage) _url = _resolve();
+  }
+
+  Future<String?> _resolve() async {
+    final value = widget.storedImage.trim();
+    if (value.isEmpty) return null;
+    if (MealService.isLegacyPublicUrl(value)) return value;
+    return MealService().signedImageUrl(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<String?>(
+      future: _url,
+      builder: (context, snapshot) {
+        final url = snapshot.data;
+        if (url == null) return widget.fallback;
+        return Image.network(
+          url,
+          width: 64,
+          height: 64,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) => widget.fallback,
+        );
+      },
     );
   }
 }

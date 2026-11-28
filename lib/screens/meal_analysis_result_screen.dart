@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -7,13 +7,13 @@ import 'package:future_project/services/nutrition_food_log_service.dart';
 import 'package:future_project/theme/app_theme.dart';
 
 class MealAnalysisResultScreen extends StatefulWidget {
-  final File imageFile;
+  final Uint8List imageBytes;
   final MealAnalysisResult result;
   final String analysisReference;
 
   const MealAnalysisResultScreen({
     super.key,
-    required this.imageFile,
+    required this.imageBytes,
     required this.result,
     required this.analysisReference,
   });
@@ -69,8 +69,8 @@ class _MealAnalysisResultScreenState extends State<MealAnalysisResultScreen> {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(20),
-            child: Image.file(
-              widget.imageFile,
+            child: Image.memory(
+              widget.imageBytes,
               width: double.infinity,
               height: 260,
               fit: BoxFit.cover,

@@ -257,7 +257,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   MaterialPageRoute(builder: (_) => const LoginScreen()),
                 );
               },
-              child: const Text('Already have an account? Sign In'),
+              child: const Text('Already have an account? Log In'),
             ),
           ],
         ),

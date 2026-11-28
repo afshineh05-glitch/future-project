@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "source": "ChatGPT Edge conversation 6aaecde3-41f0-83ea-bffc-82bb1028e54f",
+  "synced_at": "2026-11-18",
+  "generation_queue_total": 276,
+  "processed_through_number": 220,
+  "remaining_new_numbers": {
+    "start": 221,
+    "end": 276,
+    "count": 56
+  },
+  "rejected_for_regeneration": 18,
+  "total_generation_work_remaining_including_rejections": 74,
+  "status_semantics": {
+    "generated": "Created in the Edge ChatGPT image series; may not yet be downloaded or imported into the app.",
+    "approved": "Downloaded, validated, mapped in the MoveKit catalog, and present in the app assets."
+  },
+  "notes": [
+    "Use 56 as the remaining count for brand-new cards.",
+    "Track the 18 rejected cards separately; do not add them to the 56 new-card count.",
+    "Do not infer app approval from generation progress."
+  ]
+}

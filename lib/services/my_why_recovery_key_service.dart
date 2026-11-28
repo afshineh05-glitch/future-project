@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -39,6 +40,11 @@ abstract interface class MyWhyRecoveryKeyApi {
 
 class SupabaseMyWhyRecoveryKeyApi implements MyWhyRecoveryKeyApi {
   static const _functionName = 'my-why-recovery-key';
+
+  /// Must match DELETE_CONFIRMATION in
+  /// supabase/functions/my-why-recovery-key/handler.ts.
+  static const deleteConfirmation = 'DELETE_MY_WHY_RECOVERY_ENVELOPE';
+
   final SupabaseClient _supabase;
 
   SupabaseMyWhyRecoveryKeyApi(this._supabase);
@@ -60,10 +66,46 @@ class SupabaseMyWhyRecoveryKeyApi implements MyWhyRecoveryKeyApi {
   @override
   Future<void> deleteEnvelope(String userId) async {
     _assertAuthenticatedUser(userId);
-    await _supabase.functions.invoke(
-      _functionName,
-      body: const {'operation': 'delete_envelope'},
-    );
+    try {
+      await _supabase.functions.invoke(
+        _functionName,
+        body: const {
+          'operation': 'delete_envelope',
+          'confirm': deleteConfirmation,
+        },
+      );
+    } on FunctionException catch (error) {
+      throw recoveryExceptionFor(error.status, error.details);
+    }
+  }
+
+  /// Maps server error codes to messages that are safe to show the user.
+  @visibleForTesting
+  static MyWhyRecoveryException recoveryExceptionFor(
+    int status,
+    dynamic details,
+  ) {
+    final code = details is Map ? details['code']?.toString() : null;
+    return switch (code) {
+      'reauthentication_required' => const MyWhyRecoveryException(
+        'For your privacy, please sign out and sign in again to unlock My Why on this device.',
+      ),
+      'recovery_envelope_missing' => const MyWhyRecoveryException(
+        'My Why recovery data is missing. Your journal was not changed. Please contact support.',
+      ),
+      'content_remaining' => const MyWhyRecoveryException(
+        'Delete your My Why content first, then try again.',
+      ),
+      'rate_limited' => const MyWhyRecoveryException(
+        'Too many attempts. Please wait a while and try again.',
+      ),
+      'unauthenticated' || 'invalid_session' => const MyWhyRecoveryException(
+        'Sign in to recover My Why.',
+      ),
+      _ => const MyWhyRecoveryException(
+        'My Why key recovery is temporarily unavailable. Your journal was not changed.',
+      ),
+    };
   }
 
   void _assertAuthenticatedUser(String userId) {
@@ -76,10 +118,15 @@ class SupabaseMyWhyRecoveryKeyApi implements MyWhyRecoveryKeyApi {
     String operation, [
     Map<String, dynamic>? values,
   ]) async {
-    final response = await _supabase.functions.invoke(
-      _functionName,
-      body: {'operation': operation, ...?values},
-    );
+    final FunctionResponse response;
+    try {
+      response = await _supabase.functions.invoke(
+        _functionName,
+        body: {'operation': operation, ...?values},
+      );
+    } on FunctionException catch (error) {
+      throw recoveryExceptionFor(error.status, error.details);
+    }
     final data = response.data;
     if (data is! Map || data['key_base64'] is! String) {
       throw const MyWhyRecoveryException('Key recovery did not return a key.');

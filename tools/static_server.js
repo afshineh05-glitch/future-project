@@ -13,6 +13,7 @@ const mime = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
 };
+const port = Number(process.env.PORT || 7360);
 
 http.createServer((req, res) => {
   const requested = decodeURIComponent((req.url || '/').split('?')[0]);
@@ -31,6 +32,6 @@ http.createServer((req, res) => {
   fs.createReadStream(filePath)
     .on('error', () => res.writeHead(500).end('Server error'))
     .pipe(res);
-}).listen(7360, '127.0.0.1', () => {
-  console.log('MuscleUp web ready at http://127.0.0.1:7360');
+}).listen(port, '127.0.0.1', () => {
+  console.log(`MuscleUp web ready at http://127.0.0.1:${port}`);
 });

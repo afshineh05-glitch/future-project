@@ -1,3 +1,4 @@
+import 'package:future_project/models/proactive_coach.dart';
 import 'package:future_project/models/coach_daily_decision.dart';
 import 'package:future_project/models/recovery_context.dart';
 import 'package:future_project/models/unified_coach_context.dart';
@@ -15,6 +16,7 @@ class UnifiedCoachContextInput {
   final String? wearableAction;
   final List<String> wearableEvidence;
   final List<BehaviorPattern> learnedPatterns;
+  final ProactiveCoachSignal? proactiveSignal;
 
   const UnifiedCoachContextInput({
     required this.now,
@@ -27,6 +29,7 @@ class UnifiedCoachContextInput {
     this.wearableAction,
     this.wearableEvidence = const [],
     this.learnedPatterns = const [],
+    this.proactiveSignal,
   });
 }
 
@@ -131,9 +134,11 @@ class UnifiedCoachContextEngine {
         weeklyMissionAvailable: input.weeklyPlan != null,
         wearableContextAvailable: input.wearableInsight != null,
         learnedPatternsAvailable: input.learnedPatterns.isNotEmpty,
+        proactiveSignalAvailable: input.proactiveSignal != null,
       ),
       generatedAt: input.now,
       learnedPatterns: List.unmodifiable(input.learnedPatterns),
+      activeProactiveSignal: input.proactiveSignal,
     );
   }
 

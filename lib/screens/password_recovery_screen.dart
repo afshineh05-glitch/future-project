@@ -5,7 +5,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../theme/app_theme.dart';
 
 class PasswordRecoveryScreen extends StatefulWidget {
-  const PasswordRecoveryScreen({super.key});
+  const PasswordRecoveryScreen({super.key, this.initialErrorMessage});
+
+  final String? initialErrorMessage;
 
   @override
   State<PasswordRecoveryScreen> createState() => _PasswordRecoveryScreenState();
@@ -81,6 +83,22 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
               style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 12),
+            if (widget.initialErrorMessage case final message?) ...[
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppTheme.goldSurface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppTheme.deepGold),
+                ),
+                child: Text(
+                  message.replaceAll('+', ' '),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppTheme.brightGold),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
             Text(
               _emailSent
                   ? 'Check your email and open the MuscleUp reset link.'

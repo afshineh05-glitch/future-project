@@ -964,7 +964,7 @@ class _ManualImageDialogState extends State<_ManualImageDialog> {
               decoration: BoxDecoration(
                 color: _dragging
                     ? Theme.of(context).colorScheme.primaryContainer
-                    : const Color(0xFFE9ECEA),
+                    : AppTheme.fieldSurface,
                 border: Border.all(
                   color: _dragging
                       ? Theme.of(context).colorScheme.primary
@@ -1049,7 +1049,7 @@ class _IngredientRow extends StatelessWidget {
         dimension: 52,
         child: state.imageUrl == null
             ? const ColoredBox(
-                color: Color(0xFFE9ECEA),
+                color: AppTheme.fieldSurface,
                 child: Icon(Icons.image_not_supported_outlined),
               )
             : _NetworkThumbnail(url: state.imageUrl!),
@@ -1191,7 +1191,7 @@ class _NetworkThumbnail extends StatelessWidget {
     url,
     fit: BoxFit.cover,
     errorBuilder: (_, _, _) => const ColoredBox(
-      color: Color(0xFFE9ECEA),
+      color: AppTheme.fieldSurface,
       child: Icon(Icons.broken_image_outlined),
     ),
   );

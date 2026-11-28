@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:future_project/models/weekly_coach_plan.dart';
 import 'package:future_project/services/weekly_coach_service.dart';
 import 'package:future_project/theme/app_theme.dart';
+import 'package:future_project/widgets/desktop_readable.dart';
 
 class WeeklyCoachScreen extends StatefulWidget {
   const WeeklyCoachScreen({super.key});
@@ -55,19 +56,21 @@ class _WeeklyCoachScreenState extends State<WeeklyCoachScreen> {
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(title: const Text('Weekly Coach')),
-      body: RefreshIndicator(
-        onRefresh: () => _load(regenerate: true),
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-          children: [
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: _content(),
+      body: DesktopReadable(
+        child: RefreshIndicator(
+          onRefresh: () => _load(regenerate: true),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 960),
+                  child: _content(),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -227,12 +230,12 @@ class _WeeklyCoachScreenState extends State<WeeklyCoachScreen> {
 
 const _bodyStyle = TextStyle(
   color: AppTheme.textSecondary,
-  fontSize: 14,
+  fontSize: 15,
   height: 1.45,
 );
 const _actionStyle = TextStyle(
   color: AppTheme.textPrimary,
-  fontSize: 14,
+  fontSize: 15,
   height: 1.4,
   fontWeight: FontWeight.w600,
 );

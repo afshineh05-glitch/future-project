@@ -6,8 +6,8 @@ class AppTheme {
   // COLORS
   // ==========================
 
-  // Experimental MuscleUp palette. Legacy names remain aliases for
-  // compatibility while this visual language is evaluated on the dashboard.
+  // Locked MuscleUp cinematic palette. Legacy names remain aliases so
+  // presentation can evolve without changing feature code or navigation.
   static const Color background = Color(0xFF090908);
   static const Color card = Color(0xFF171512);
 
@@ -20,6 +20,12 @@ class AppTheme {
   static const Color bronzeGold = Color(0xFF80652F);
   static const Color goldSurface = Color(0xFF2B2418);
   static const Color ivory = Color(0xFFF8F4EA);
+  static const Color surface = Color(0xFF12110F);
+  static const Color elevatedSurface = Color(0xE61B1915);
+  static const Color fieldSurface = Color(0xFF1D1B18);
+  static const Color selectedSurface = Color(0xFF211D13);
+  static const Color subtleBorder = Color(0xFF39352E);
+  static const Color goldBorder = metallicGold;
 
   static const Color dashboardCard = Color(0xE6171512);
   static const Color dashboardCardStrong = Color(0xF21B1813);
@@ -39,7 +45,7 @@ class AppTheme {
   static const Color textSecondary = dashboardMutedText;
   static const Color textOnDark = Color(0xFFF8F7F3);
 
-  static const Color border = metallicGold;
+  static const Color border = subtleBorder;
   static const Color rolexGreen = primaryGreen;
   static const Color accentGreen = successGreen;
 
@@ -64,15 +70,27 @@ class AppTheme {
 
       brightness: Brightness.dark,
 
-      scaffoldBackgroundColor: background,
+      scaffoldBackgroundColor: Colors.transparent,
+      canvasColor: background,
+      dividerColor: subtleBorder,
+      disabledColor: const Color(0xFF6F6A61),
 
       colorScheme: const ColorScheme.dark(
         primary: primaryGreen,
         onPrimary: charcoal,
         secondary: deepGold,
         onSecondary: charcoal,
-        surface: card,
+        surface: surface,
         onSurface: textPrimary,
+        surfaceContainerLowest: background,
+        surfaceContainerLow: surface,
+        surfaceContainer: card,
+        surfaceContainerHigh: elevatedSurface,
+        surfaceContainerHighest: fieldSurface,
+        primaryContainer: goldSurface,
+        onPrimaryContainer: brightGold,
+        outline: subtleBorder,
+        outlineVariant: subtleBorder,
       ),
 
       appBarTheme: const AppBarTheme(
@@ -108,18 +126,21 @@ class AppTheme {
       ),
 
       cardTheme: CardThemeData(
-        color: card,
-        elevation: 2,
-        shadowColor: Colors.black12,
+        color: elevatedSurface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shadowColor: Colors.black54,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       ),
 
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: primaryGreen,
-          foregroundColor: charcoal,
+          backgroundColor: goldSurface,
+          foregroundColor: brightGold,
           minimumSize: const Size(double.infinity, 56),
-          elevation: 0,
+          elevation: 2,
+          shadowColor: goldGlow,
+          side: const BorderSide(color: deepGold),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
           ),
@@ -128,7 +149,11 @@ class AppTheme {
 
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: ivory,
+        fillColor: fieldSurface,
+        labelStyle: const TextStyle(color: textSecondary),
+        hintStyle: const TextStyle(color: textSecondary),
+        prefixIconColor: metallicGold,
+        suffixIconColor: metallicGold,
 
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 18,
@@ -151,7 +176,7 @@ class AppTheme {
         ),
       ),
 
-      dividerTheme: const DividerThemeData(color: border, thickness: 1),
+      dividerTheme: const DividerThemeData(color: subtleBorder, thickness: 1),
 
       progressIndicatorTheme: const ProgressIndicatorThemeData(
         color: metallicGold,
@@ -196,11 +221,50 @@ class AppTheme {
         style: TextButton.styleFrom(foregroundColor: metallicGold),
       ),
 
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: metallicGold,
+          side: const BorderSide(color: deepGold),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
+      ),
+
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: metallicGold,
-          foregroundColor: charcoal,
+          backgroundColor: goldSurface,
+          foregroundColor: brightGold,
+          side: const BorderSide(color: deepGold),
         ),
+      ),
+
+      dialogTheme: DialogThemeData(
+        backgroundColor: elevatedSurface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      ),
+
+      snackBarTheme: const SnackBarThemeData(
+        backgroundColor: elevatedSurface,
+        contentTextStyle: TextStyle(color: textPrimary),
+        actionTextColor: metallicGold,
+        behavior: SnackBarBehavior.floating,
+      ),
+
+      chipTheme: ChipThemeData(
+        backgroundColor: fieldSurface,
+        selectedColor: goldSurface,
+        side: const BorderSide(color: subtleBorder),
+        labelStyle: const TextStyle(color: textPrimary),
+        secondaryLabelStyle: const TextStyle(color: brightGold),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+
+      listTileTheme: const ListTileThemeData(
+        iconColor: metallicGold,
+        textColor: textPrimary,
+        subtitleTextStyle: TextStyle(color: textSecondary),
       ),
     );
   }

@@ -48,6 +48,8 @@ void main() {
       );
       expect(screen, contains('Anatomy coming soon'));
       expect(screen, contains('resolveTrainingArtwork'));
+      expect(screen, contains("exercise['library_matched'] = false"));
+      expect(screen, contains('return exercise;'));
       expect(
         screen,
         isNot(contains('Hide those rows and request plan repair')),

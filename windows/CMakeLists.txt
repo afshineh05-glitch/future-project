@@ -1,10 +1,23 @@
 # Project-level configuration.
 cmake_minimum_required(VERSION 3.15)
-project(future_project LANGUAGES CXX)
+
+# Embed debug information in object files. This avoids intermittent MSVC
+# program-database manager/version conflicts on Windows builds.
+if(POLICY CMP0141)
+  cmake_policy(SET CMP0141 NEW)
+  set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT
+    "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
+endif()
+
+project(muscleup LANGUAGES CXX)
+
+# Some Windows plugins use only the small CA2W helper from ATL. Visual Studio
+# installations without the optional ATL workload can use our compatible shim.
+include_directories("${CMAKE_CURRENT_SOURCE_DIR}/compat")
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
-set(BINARY_NAME "future_project")
+set(BINARY_NAME "MuscleUp")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
@@ -45,7 +58,9 @@ add_definitions(
 # of modifying this function.
 function(APPLY_STANDARD_SETTINGS TARGET)
   target_compile_features(${TARGET} PUBLIC cxx_std_17)
-  target_compile_options(${TARGET} PRIVATE /W4 /WX /wd"4100")
+  # Serialize writes to compiler PDB files. Several Windows plugins compile
+  # sources in parallel and otherwise intermittently fail with MSVC C1041.
+  target_compile_options(${TARGET} PRIVATE /W4 /WX /wd"4100" /FS)
   target_compile_options(${TARGET} PRIVATE /EHsc)
   target_compile_definitions(${TARGET} PRIVATE "_HAS_EXCEPTIONS=0")
   target_compile_definitions(${TARGET} PRIVATE "$<$<CONFIG:Debug>:_DEBUG>")
@@ -71,9 +86,10 @@ include(flutter/generated_plugins.cmake)
 set(BUILD_BUNDLE_DIR "$<TARGET_FILE_DIR:${BINARY_NAME}>")
 # Make the "install" step default, as it's required to run.
 set(CMAKE_VS_INCLUDE_INSTALL_TO_DEFAULT_BUILD 1)
-if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
-  set(CMAKE_INSTALL_PREFIX "${BUILD_BUNDLE_DIR}" CACHE PATH "..." FORCE)
-endif()
+# Always keep Flutter's runnable bundle beside the generated executable.
+# A stale CMake cache can otherwise retain the Windows default under
+# C:/Program Files, which makes non-administrator debug builds fail to install.
+set(CMAKE_INSTALL_PREFIX "${BUILD_BUNDLE_DIR}" CACHE PATH "Flutter bundle output" FORCE)
 
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}")

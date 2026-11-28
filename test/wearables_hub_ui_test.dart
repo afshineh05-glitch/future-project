@@ -285,12 +285,8 @@ void main() {
     final debugScreen = File(
       'lib/screens/wearable_debug_screen.dart',
     ).readAsStringSync();
-    expect(
-      dashboard,
-      contains(
-        'if (kDebugMode && defaultTargetPlatform == TargetPlatform.iOS)',
-      ),
-    );
+    expect(dashboard, isNot(contains('WearableDebugScreen')));
+    expect(dashboard, isNot(contains('Open Wearable Debug')));
     expect(
       debugScreen,
       contains("assert(kDebugMode, 'The wearable test screen is debug-only.')"),

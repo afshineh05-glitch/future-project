@@ -15,6 +15,9 @@ dependencies:
   cupertino_icons: ^1.0.8
   shared_preferences: ^2.5.3
   image_picker: ^1.2.3
+  camera: ^0.12.2
+  camera_windows: ^0.3.1
+  file_selector: ^1.0.4
   desktop_drop: 0.7.1
   http: ^1.6.0
   supabase_flutter: ^2.16.0
@@ -32,7 +35,8 @@ dependencies:
   url_launcher: ^6.3.2
   record: ^7.1.1
   media_kit: ^1.2.6
-  media_kit_libs_windows_audio: ^1.0.9
+  media_kit_video: ^2.0.1
+  media_kit_libs_windows_video: ^1.0.11
 
 dev_dependencies:
   flutter_test:
@@ -40,12 +44,22 @@ dev_dependencies:
 
   flutter_lints: ^6.0.0
   rename_app: ^1.6.5
+  msix: ^3.18.0
+
+msix_config:
+  display_name: MuscleUp
+  publisher_display_name: MuscleUp
+  identity_name: io.muscleup.app
+  msix_version: 1.0.0.1
+  logo_path: web/icons/Icon-512.png
+  capabilities: internetClient,microphone,webcam,bluetooth
+  protocol_activation: io.muscleup.app
 
 flutter:
   uses-material-design: true
 
   assets:
-    - assets/images/muscleup_splash.png
+    - assets/images/
     - assets/body_types/
     - assets/exercises/targets/
     - assets/anatomy/

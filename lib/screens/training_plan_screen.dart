@@ -151,7 +151,6 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
       final loaded =
           (raw as List).map((e) {
             final d = Map<String, dynamic>.from(e as Map);
-            final dayId = d['id']?.toString() ?? '';
 
             final ex =
                 ((d['training_exercises'] as List?) ?? [])
@@ -159,40 +158,16 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
                       final exercise = Map<String, dynamic>.from(x as Map);
                       final libraryItem = findLibraryItem(exercise);
 
-                      // Saved legacy/free-text exercises are intentionally hidden.
-                      // Training Plan is a strict projection of the 412-item catalog.
+                      // Preserve saved personal-plan rows even when an older
+                      // free-text name cannot be resolved yet. Unmatched rows
+                      // never receive guessed artwork; their detail surface
+                      // shows "Anatomy coming soon" until a canonical mapping
+                      // is added to the catalog.
                       if (libraryItem == null) {
-                        rejectedExerciseCount++;
-                        final rowId = exercise['id']?.toString() ?? '';
-                        final primaryMuscles =
-                            ((exercise['primary_muscles'] as List?) ?? const [])
-                                .map((muscle) => muscle.toString())
-                                .toList(growable: false);
-                        final secondaryMuscles =
-                            ((exercise['secondary_muscles'] as List?) ??
-                                    const [])
-                                .map((muscle) => muscle.toString())
-                                .toList(growable: false);
-                        if (rowId.isNotEmpty &&
-                            dayId.isNotEmpty &&
-                            (primaryMuscles.isNotEmpty ||
-                                secondaryMuscles.isNotEmpty)) {
-                          anatomyRepairTargets.add(
-                            _AnatomyRepairTarget(
-                              rowId: rowId,
-                              dayId: dayId,
-                              displayName:
-                                  exercise['exercise_name']?.toString() ??
-                                  'legacy exercise',
-                              primaryMuscles: primaryMuscles,
-                              secondaryMuscles: secondaryMuscles,
-                              source: null,
-                            ),
-                          );
-                        } else {
-                          unknownExerciseCount++;
-                        }
-                        return null;
+                        unknownExerciseCount++;
+                        exercise['resolved_anatomy_asset'] = null;
+                        exercise['library_matched'] = false;
+                        return exercise;
                       }
 
                       final anatomyAsset =
@@ -235,12 +210,9 @@ class _TrainingPlanScreenState extends State<TrainingPlanScreen> {
             ),
           );
 
-      final catalogRepairRequired =
-          rejectedExerciseCount > 0 ||
-          loaded.any(
-            (day) =>
-                ((day['training_exercises'] as List?) ?? const []).length < 3,
-          );
+      // Missing anatomy is a presentation state, not a reason to rebuild or
+      // hide the user's saved plan.
+      final catalogRepairRequired = rejectedExerciseCount > 0;
 
       if (!mounted) return;
       setState(() {

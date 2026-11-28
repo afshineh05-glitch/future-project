@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:future_project/services/ble/ble_transport.dart';
 import 'package:future_project/services/ble/reactive_ble_transport.dart';
 import 'package:future_project/services/ble/windows_ble_transport.dart';
@@ -10,7 +11,9 @@ enum BleRuntimePlatform { androidOrIos, windows, unsupported }
 
 abstract final class BleTransportFactory {
   static BleTransport create() {
-    final platform = Platform.isWindows
+    final platform = kIsWeb
+        ? BleRuntimePlatform.unsupported
+        : Platform.isWindows
         ? BleRuntimePlatform.windows
         : Platform.isAndroid || Platform.isIOS
         ? BleRuntimePlatform.androidOrIos

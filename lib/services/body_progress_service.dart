@@ -36,7 +36,18 @@ class _SupabaseBodyProgressStore implements BodyProgressStore {
         )
         .eq('user_id', user.id)
         .maybeSingle();
-    if (row == null || row['is_completed'] != true) return null;
+    if (row == null ||
+        row['is_completed'] != true ||
+        <String>[
+          'waist_cm',
+          'chest_cm',
+          'hips_cm',
+          'arm_cm',
+          'thigh_cm',
+          'neck_cm',
+        ].any((key) => row[key] == null)) {
+      return null;
+    }
     return BodyProgressBaseline(
       measurements: BodyMeasurements.fromFoundation(row),
       establishedAt:

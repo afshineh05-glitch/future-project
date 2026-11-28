@@ -2,15 +2,21 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "MuscleUp (Chrome, port 59408)",
+      "name": "MuscleUp Windows",
       "request": "launch",
       "type": "dart",
       "program": "lib/main.dart",
-      "deviceId": "chrome",
+      "deviceId": "windows",
       "flutterMode": "debug",
-      "args": [
-        "--web-port",
-        "59408"
+      "preLaunchTask": "Register MuscleUp recovery protocol",
+      "toolEnv": {
+        "VCToolsVersion": "14.52.36520",
+        "NUGET_PACKAGES": "${workspaceFolder}\\.nuget\\packages",
+        "NUGET_HTTP_CACHE_PATH": "${workspaceFolder}\\.nuget\\v3-cache",
+        "PATH": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Tools\\MSVC\\14.52.36520\\bin\\Hostx64\\x64;${env:PATH}"
+      },
+      "toolArgs": [
+        "--no-pub"
       ]
     }
   ]

@@ -3,14 +3,40 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:future_project/screens/calorie_scanner_screen.dart';
 import 'package:future_project/screens/intelligent_coach_screen.dart';
+import 'package:future_project/screens/my_foundation_screen.dart';
 import 'package:future_project/screens/vision_screen.dart';
 import 'package:future_project/screens/wearables_hub_screen.dart';
-import 'package:future_project/screens/welcome_screen.dart';
+import 'package:future_project/config/feature_flags.dart';
 import 'package:future_project/theme/app_theme.dart';
+import 'package:future_project/services/measurement_completion_service.dart';
 import 'package:future_project/widgets/dashboard_card.dart';
 
-class DashboardScreen extends StatelessWidget {
+class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  MeasurementCompletionStatus? _measurementStatus;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMeasurementStatus();
+  }
+
+  Future<void> _loadMeasurementStatus() async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return;
+    try {
+      final status = await MeasurementCompletionService().load(user.id);
+      if (mounted) setState(() => _measurementStatus = status);
+    } catch (_) {
+      // The dashboard remains usable if reminder metadata cannot be loaded.
+    }
+  }
 
   void _push(BuildContext context, Widget destination) {
     Navigator.push(context, MaterialPageRoute(builder: (_) => destination));
@@ -20,11 +46,8 @@ class DashboardScreen extends StatelessWidget {
     try {
       await Supabase.instance.client.auth.signOut();
       if (!context.mounted) return;
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const WelcomeScreen()),
-        (route) => false,
-      );
+      // FutureProjectApp owns the authenticated/anonymous root destination.
+      Navigator.of(context).popUntil((route) => route.isFirst);
     } on AuthException catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(
@@ -38,6 +61,16 @@ class DashboardScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _completeMeasurements(BuildContext context) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const MyFoundationScreen(initialStep: 5),
+      ),
+    );
+    if (mounted) await _loadMeasurementStatus();
+  }
+
   @override
   Widget build(BuildContext context) {
     return DashboardPresentation(
@@ -45,7 +78,10 @@ class DashboardScreen extends StatelessWidget {
       onWearables: () => _push(context, const WearablesHubScreen()),
       onVision: () => _push(context, const VisionScreen()),
       onCalorieMagnifier: () => _push(context, const CalorieScannerScreen()),
+      onProfile: () => _push(context, const MyFoundationScreen()),
       onSignOut: () => _signOut(context),
+      measurementStatus: _measurementStatus,
+      onCompleteMeasurements: () => _completeMeasurements(context),
     );
   }
 }
@@ -59,7 +95,6 @@ class DashboardPresentation extends StatelessWidget {
   // wide bottom treatment, but retains its original third position here.
   static const List<String> stableHomeDestinationOrder = [
     'Intelligent Coach',
-    'Wearables',
     'My Vision',
     'AI Calorie Magnifier',
   ];
@@ -68,7 +103,10 @@ class DashboardPresentation extends StatelessWidget {
   final VoidCallback onWearables;
   final VoidCallback onVision;
   final VoidCallback onCalorieMagnifier;
+  final VoidCallback? onProfile;
   final VoidCallback onSignOut;
+  final MeasurementCompletionStatus? measurementStatus;
+  final VoidCallback? onCompleteMeasurements;
 
   const DashboardPresentation({
     super.key,
@@ -76,7 +114,10 @@ class DashboardPresentation extends StatelessWidget {
     required this.onWearables,
     required this.onVision,
     required this.onCalorieMagnifier,
+    this.onProfile,
     required this.onSignOut,
+    this.measurementStatus,
+    this.onCompleteMeasurements,
   });
 
   @override
@@ -108,6 +149,9 @@ class DashboardPresentation extends StatelessWidget {
                   onWearables: onWearables,
                   onVision: onVision,
                   onCalorieMagnifier: onCalorieMagnifier,
+                  onProfile: onProfile,
+                  measurementStatus: measurementStatus,
+                  onCompleteMeasurements: onCompleteMeasurements,
                 ),
               ),
             ],
@@ -124,6 +168,9 @@ class _DashboardHero extends StatelessWidget {
   final VoidCallback onWearables;
   final VoidCallback onVision;
   final VoidCallback onCalorieMagnifier;
+  final VoidCallback? onProfile;
+  final MeasurementCompletionStatus? measurementStatus;
+  final VoidCallback? onCompleteMeasurements;
 
   const _DashboardHero({
     required this.compact,
@@ -131,6 +178,9 @@ class _DashboardHero extends StatelessWidget {
     required this.onWearables,
     required this.onVision,
     required this.onCalorieMagnifier,
+    this.onProfile,
+    this.measurementStatus,
+    this.onCompleteMeasurements,
   });
 
   @override
@@ -146,7 +196,6 @@ class _DashboardHero extends StatelessWidget {
                 280.0,
                 DashboardPresentation.minimumCardWidth,
               );
-        final artworkAlignment = constraints.maxWidth >= 1250 ? 0.72 : 0.52;
 
         return ClipRect(
           child: Stack(
@@ -154,10 +203,10 @@ class _DashboardHero extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               Image.asset(
-                'assets/images/muscleup_splash.png',
+                'assets/images/muscleup_dashboard_background.png',
                 key: const Key('dashboard-splash-background'),
                 fit: BoxFit.cover,
-                alignment: Alignment(artworkAlignment, -0.08),
+                alignment: Alignment.center,
                 filterQuality: FilterQuality.high,
               ),
               const DecoratedBox(
@@ -205,6 +254,15 @@ class _DashboardHero extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const _DashboardHeader(),
+                          if (measurementStatus?.wasSkipped == true &&
+                              measurementStatus?.completed == false) ...[
+                            const SizedBox(height: 14),
+                            MeasurementReminderBanner(
+                              status: measurementStatus!,
+                              now: DateTime.now(),
+                              onComplete: onCompleteMeasurements ?? () {},
+                            ),
+                          ],
                           SizedBox(height: compact ? 22 : 30),
                           DashboardCard(
                             key: const Key('dashboard-card-coach'),
@@ -217,16 +275,18 @@ class _DashboardHero extends StatelessWidget {
                             onTap: onCoach,
                           ),
                           const SizedBox(height: 12),
-                          DashboardCard(
-                            key: const Key('dashboard-card-wearables'),
-                            icon: Icons.watch_outlined,
-                            title: 'Wearables',
-                            subtitle: 'Health data in personal context',
-                            backgroundColor: AppTheme.dashboardCard,
-                            iconColor: AppTheme.metallicGold,
-                            onTap: onWearables,
-                          ),
-                          const SizedBox(height: 12),
+                          if (FeatureFlags.enableWearables) ...[
+                            DashboardCard(
+                              key: const Key('dashboard-card-wearables'),
+                              icon: Icons.watch_outlined,
+                              title: 'Wearables',
+                              subtitle: 'Health data in personal context',
+                              backgroundColor: AppTheme.dashboardCard,
+                              iconColor: AppTheme.metallicGold,
+                              onTap: onWearables,
+                            ),
+                            const SizedBox(height: 12),
+                          ],
                           DashboardCard(
                             key: const Key('dashboard-card-vision'),
                             icon: Icons.visibility_outlined,
@@ -262,21 +322,26 @@ class _DashboardHero extends StatelessWidget {
               Positioned(
                 top: compact ? 18 : 28,
                 right: compact ? 18 : 30,
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(
+                    const Icon(
                       Icons.notifications_none_rounded,
                       color: AppTheme.textOnDark,
                       size: 24,
                     ),
-                    SizedBox(width: 16),
-                    CircleAvatar(
-                      radius: 19,
-                      backgroundColor: AppTheme.metallicGold,
-                      child: Icon(
-                        Icons.person_outline,
-                        size: 22,
-                        color: AppTheme.charcoal,
+                    const SizedBox(width: 8),
+                    IconButton(
+                      key: const Key('dashboard-profile-button'),
+                      tooltip: 'My Foundation',
+                      onPressed: onProfile,
+                      icon: const CircleAvatar(
+                        radius: 19,
+                        backgroundColor: AppTheme.metallicGold,
+                        child: Icon(
+                          Icons.person_outline,
+                          size: 22,
+                          color: AppTheme.charcoal,
+                        ),
                       ),
                     ),
                   ],
@@ -335,6 +400,66 @@ class _DashboardHeader extends StatelessWidget {
   }
 }
 
+class MeasurementReminderBanner extends StatelessWidget {
+  final MeasurementCompletionStatus status;
+  final DateTime now;
+  final VoidCallback onComplete;
+
+  const MeasurementReminderBanner({
+    super.key,
+    required this.status,
+    required this.now,
+    required this.onComplete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final days = status.remainingDaysAt(now);
+    final message = status.isExpiredAt(now)
+        ? 'Measurements are now needed for body-data features.'
+        : days == 1
+        ? '1 day left to add your measurements.'
+        : '$days days left to add your measurements.';
+    return Container(
+      key: const Key('measurement-reminder'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.charcoal.withValues(alpha: 0.82),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0x66FFD45A)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.straighten_outlined,
+            size: 18,
+            color: AppTheme.metallicGold,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                color: AppTheme.dashboardMutedText,
+                fontSize: 12,
+              ),
+            ),
+          ),
+          TextButton(
+            key: const Key('complete-measurements-now'),
+            onPressed: onComplete,
+            style: TextButton.styleFrom(
+              foregroundColor: AppTheme.metallicGold,
+              visualDensity: VisualDensity.compact,
+            ),
+            child: const Text('Complete Now'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _DashboardSidebar extends StatelessWidget {
   final bool compact;
   final VoidCallback onCoach;
@@ -361,7 +486,8 @@ class _DashboardSidebar extends StatelessWidget {
         label: 'Intelligent Coach',
         onTap: onCoach,
       ),
-      (icon: Icons.watch_outlined, label: 'Wearables', onTap: onWearables),
+      if (FeatureFlags.enableWearables)
+        (icon: Icons.watch_outlined, label: 'Wearables', onTap: onWearables),
       (icon: Icons.visibility_outlined, label: 'My Vision', onTap: onVision),
       (
         icon: Icons.restaurant_outlined,

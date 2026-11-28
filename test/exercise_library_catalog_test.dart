@@ -93,6 +93,7 @@ void main() {
     expect(source, contains('resolveTrainingArtwork'));
     expect(source, contains('refresh: true'));
     expect(source, contains('clearLiveImages'));
+    expect(source, contains("exercise['library_matched'] = false"));
     expect(source, isNot(contains('Hide those rows and request plan repair')));
   });
 }

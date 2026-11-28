@@ -9,22 +9,31 @@ import 'package:future_project/models/daily_activity_state.dart';
 import 'package:future_project/models/end_of_day_coach_summary.dart';
 import 'package:future_project/models/today_mission.dart';
 import 'package:future_project/models/recovery_context.dart';
+import 'package:future_project/models/proactive_coach.dart';
 import 'package:future_project/models/unified_coach_context.dart';
 import 'package:future_project/models/weekly_coach_plan.dart';
 import 'package:future_project/services/adaptive_training_context_service.dart';
 import 'package:future_project/services/behavior_pattern_service.dart';
+import 'package:future_project/services/body_progress_service.dart';
 import 'package:future_project/services/coach_daily_decision_service.dart';
 import 'package:future_project/services/daily_activity_state_service.dart';
 import 'package:future_project/services/end_of_day_coach_service.dart';
 import 'package:future_project/services/health/recovery_context_service.dart';
 import 'package:future_project/services/today_coach_recovery_advisor.dart';
+import 'package:future_project/services/proactive_coach_engine.dart';
+import 'package:future_project/services/proactive_coach_service.dart';
 import 'package:future_project/services/today_mission_engine.dart';
 import 'package:future_project/services/today_weekly_mission_advisor.dart';
 import 'package:future_project/services/unified_coach_context_engine.dart';
 import 'package:future_project/services/weekly_coach_service.dart';
 
 import 'package:future_project/screens/my_foundation_screen.dart';
+import 'package:future_project/screens/body_progress_screen.dart';
+import 'package:future_project/screens/nutrition_home_screen.dart';
+import 'package:future_project/screens/training_plan_screen.dart';
+import 'package:future_project/screens/weekly_coach_screen.dart';
 import 'package:future_project/theme/app_theme.dart';
+import 'package:future_project/widgets/muscle_up_ui.dart';
 
 class TodayCoachState {
   final String morningBrief;
@@ -71,6 +80,9 @@ class _TodaysCoachScreenState extends State<TodaysCoachScreen> {
   final _behaviorPatternService = BehaviorPatternService();
   final _dailyActivityService = DailyActivityStateService();
   final _todayMissionEngine = const TodayMissionEngine();
+  final _proactiveCoachEngine = const ProactiveCoachEngine();
+  final _proactiveCoachService = ProactiveCoachService();
+  final _bodyProgressService = BodyProgressService();
   CoachRecoveryRecommendation? _recoveryRecommendation;
   RecoveryContext? _recoveryContext;
   EndOfDayObservation _endOfDayObservation = const EndOfDayObservation();
@@ -85,6 +97,9 @@ class _TodaysCoachScreenState extends State<TodaysCoachScreen> {
   String? _dailyActivityUserId;
   bool _isDecisionSaving = false;
   bool _decisionSaveFailed = false;
+  ProactiveCoachSignal? _proactiveSignal;
+  BodyProgressCoachEvidence? _bodyProgressEvidence;
+  int _proactiveEvaluationGeneration = 0;
 
   bool _isSendingQuestion = false;
   String? _lastQuestion;
@@ -167,6 +182,7 @@ class _TodaysCoachScreenState extends State<TodaysCoachScreen> {
       if (shouldLoadPriority) {
         unawaited(_loadBehaviorPatterns(user.id));
         unawaited(_loadDailyActivityState(user.id));
+        unawaited(_loadBodyProgressEvidence(row));
         await Future.wait<void>([
           _loadSmartPriority(),
           _loadSmartMorningBrief(),
@@ -212,6 +228,7 @@ class _TodaysCoachScreenState extends State<TodaysCoachScreen> {
       final saved = await _decisionService.loadToday();
       if (mounted && saved != null) {
         setState(() => _trainingChoice = saved.decision);
+        unawaited(_refreshProactiveCoach());
       }
     } catch (_) {
       // Decision context is optional; Coach guidance must continue to load.
@@ -233,6 +250,7 @@ class _TodaysCoachScreenState extends State<TodaysCoachScreen> {
       final patterns = await _behaviorPatternService.learnAndSave();
       if (mounted && _behaviorPatternsUserId == userId) {
         setState(() => _behaviorPatterns = patterns);
+        unawaited(_refreshProactiveCoach());
       }
     } catch (_) {
       // Learning context is optional and must never block Today's Coach.
@@ -257,11 +275,31 @@ class _TodaysCoachScreenState extends State<TodaysCoachScreen> {
       final state = await _dailyActivityService.loadToday();
       if (mounted && _dailyActivityUserId == userId) {
         setState(() => _dailyActivityState = state);
+        unawaited(_refreshProactiveCoach());
       }
     } catch (_) {
       // Optional synchronization must never block Today's Coach.
     } finally {
       if (_dailyActivityUserId == userId) _dailyActivityLoad = null;
+    }
+  }
+
+  Future<void> _loadBodyProgressEvidence(
+    Map<String, dynamic> foundation,
+  ) async {
+    try {
+      final history = await _bodyProgressService.loadHistory();
+      final evidence = _proactiveCoachEngine.evaluateBodyProgress(
+        history: history,
+        goal: foundation['goal']?.toString() ?? '',
+        now: DateTime.now(),
+      );
+      if (mounted) {
+        setState(() => _bodyProgressEvidence = evidence);
+        unawaited(_refreshProactiveCoach());
+      }
+    } catch (_) {
+      // Body Progress is optional proactive context and cannot block Coach.
     }
   }
 
@@ -281,6 +319,7 @@ class _TodaysCoachScreenState extends State<TodaysCoachScreen> {
         _weeklyPlan = plan;
         _isPlannedTrainingDay = isPlannedTrainingDay;
       });
+      unawaited(_refreshProactiveCoach());
     }
   }
 
@@ -316,6 +355,7 @@ class _TodaysCoachScreenState extends State<TodaysCoachScreen> {
           _recoveryContext = context;
           _recoveryRecommendation = recommendation;
         });
+        unawaited(_refreshProactiveCoach());
       }
     } catch (_) {
       // Wearable context is optional. Existing Coach behavior remains intact.
@@ -655,6 +695,16 @@ class _TodaysCoachScreenState extends State<TodaysCoachScreen> {
     if (hour < 18) return 'Good afternoon';
     return 'Good evening';
   }
+
+  String get _daypartBriefTitle {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Morning Brief';
+    if (hour < 18) return 'Afternoon Brief';
+    return 'Evening Brief';
+  }
+
+  String get _daypartBriefLoadingLabel =>
+      'Preparing your ${_daypartBriefTitle.toLowerCase()}...';
 
   String get _dateLabel {
     final DateTime now = DateTime.now();
@@ -1094,6 +1144,10 @@ class _TodaysCoachScreenState extends State<TodaysCoachScreen> {
             const SizedBox(height: 18),
             _buildTodayMission(),
           ],
+          if (_proactiveSignal != null) ...[
+            const SizedBox(height: 18),
+            _buildProactiveCoach(),
+          ],
           if (_recoveryRecommendation?.shouldSurface == true) ...[
             const SizedBox(height: 18),
             _buildRecoveryGuidance(),
@@ -1240,20 +1294,23 @@ class _TodaysCoachScreenState extends State<TodaysCoachScreen> {
   Widget _buildMorningBrief() {
     return _CoachCard(
       icon: Icons.wb_sunny_outlined,
-      title: 'Morning Brief',
+      title: _daypartBriefTitle,
       child: _isMorningBriefLoading
-          ? const Row(
+          ? Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                SizedBox(
+                const SizedBox(
                   width: 16,
                   height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
-                SizedBox(width: 10),
+                const SizedBox(width: 10),
                 Text(
-                  'Preparing your morning brief...',
-                  style: TextStyle(fontSize: 15, color: AppTheme.textSecondary),
+                  _daypartBriefLoadingLabel,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    color: AppTheme.textSecondary,
+                  ),
                 ),
               ],
             )
@@ -1315,14 +1372,16 @@ class _TodaysCoachScreenState extends State<TodaysCoachScreen> {
     );
   }
 
+  TodayMission _todayMission() => _todayMissionEngine.evaluate(
+    TodayMissionInput(
+      coachContext: _unifiedCoachContext(),
+      activityState: _dailyActivityState!,
+      weeklyPlan: _weeklyPlan,
+    ),
+  );
+
   Widget _buildTodayMission() {
-    final TodayMission mission = _todayMissionEngine.evaluate(
-      TodayMissionInput(
-        coachContext: _unifiedCoachContext(),
-        activityState: _dailyActivityState!,
-        weeklyPlan: _weeklyPlan,
-      ),
-    );
+    final TodayMission mission = _todayMission();
     return _CoachCard(
       icon: mission.alreadyCompleted
           ? Icons.check_circle_outline
@@ -1714,6 +1773,142 @@ class _TodaysCoachScreenState extends State<TodaysCoachScreen> {
     );
   }
 
+  Future<void> _refreshProactiveCoach() async {
+    final generation = ++_proactiveEvaluationGeneration;
+    final user = Supabase.instance.client.auth.currentUser;
+    final state = _dailyActivityState;
+    if (user == null || state == null || _behaviorPatterns.isEmpty) return;
+    final now = DateTime.now();
+    final recent = await _proactiveCoachService.loadCurrentSafely(now);
+    if (!mounted ||
+        generation != _proactiveEvaluationGeneration ||
+        Supabase.instance.client.auth.currentUser?.id != user.id) {
+      return;
+    }
+    final foundation = _foundation ?? const <String, dynamic>{};
+    final mission = _todayMission();
+    final currentFingerprint = _proactiveSignal?.dedupeFingerprint;
+    final evaluation = _proactiveCoachEngine.evaluate(
+      ProactiveCoachInput(
+        userId: user.id,
+        now: now,
+        patterns: _behaviorPatterns,
+        dailyActivityState: state,
+        recoveryContext: _recoveryContext,
+        dailyDecision: _trainingChoice,
+        userReportedPain: _hasSelfReportedPain(foundation),
+        userReportedFatigue: _hasSelfReportedFatigue(foundation),
+        todayMission: mission,
+        weeklyPlan: _weeklyPlan,
+        bodyProgressEvidence: _bodyProgressEvidence,
+        recentSignals: recent
+            .where((signal) => signal.dedupeFingerprint != currentFingerprint)
+            .toList(growable: false),
+      ),
+    );
+    assert(() {
+      final suppressed = evaluation.diagnostics
+          .where((item) => item.event == 'suppressed')
+          .length;
+      debugPrint(
+        'ProactiveCoach: evaluated=${_behaviorPatterns.length} '
+        'generated=${evaluation.generatedSignals.length} '
+        'suppressed=$suppressed primary=${evaluation.primaryIntervention != null}',
+      );
+      return true;
+    }());
+    if (!mounted || generation != _proactiveEvaluationGeneration) return;
+    final selected = evaluation.primaryIntervention;
+    if (selected == null) {
+      setState(() => _proactiveSignal = null);
+      return;
+    }
+    if (selected.dedupeFingerprint == currentFingerprint) return;
+    final saved = await _proactiveCoachService.saveSafely(selected);
+    if (mounted && generation == _proactiveEvaluationGeneration) {
+      setState(() => _proactiveSignal = saved);
+    }
+  }
+
+  Widget _buildProactiveCoach() {
+    final signal = _proactiveSignal!;
+    final copy = signal.fallbackCopy;
+    final canOpenAction = switch (signal.recommendedCoachAction) {
+      ProactiveCoachAction.openAdjustPlan ||
+      ProactiveCoachAction.useShorterWorkoutOption ||
+      ProactiveCoachAction.openNutritionPlan ||
+      ProactiveCoachAction.reviewWeeklyMission ||
+      ProactiveCoachAction.reviewBodyProgress => true,
+      _ => false,
+    };
+    return _CoachCard(
+      icon: Icons.auto_awesome_outlined,
+      title: 'Coach noticed',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            copy.observation,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            copy.whyItMatters,
+            style: const TextStyle(
+              fontSize: 14,
+              height: 1.45,
+              color: AppTheme.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            copy.recommendedAction,
+            style: const TextStyle(
+              fontSize: 14,
+              height: 1.45,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+          if (canOpenAction) ...[
+            const SizedBox(height: 12),
+            OutlinedButton(
+              onPressed: () => _performProactiveAction(signal),
+              child: const Text('Open existing flow'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _performProactiveAction(ProactiveCoachSignal signal) async {
+    await _proactiveCoachService.markSafely(
+      signal,
+      ProactiveCoachStatus.resolved,
+    );
+    if (!mounted) return;
+    setState(() => _proactiveSignal = null);
+    final destination = switch (signal.recommendedCoachAction) {
+      ProactiveCoachAction.openAdjustPlan ||
+      ProactiveCoachAction.useShorterWorkoutOption =>
+        const TrainingPlanScreen(),
+      ProactiveCoachAction.openNutritionPlan => const NutritionHomeScreen(),
+      ProactiveCoachAction.reviewWeeklyMission => const WeeklyCoachScreen(),
+      ProactiveCoachAction.reviewBodyProgress => const BodyProgressScreen(),
+      _ => null,
+    };
+    if (destination != null) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => destination),
+      );
+    }
+  }
+
   UnifiedCoachContext _unifiedCoachContext() {
     final foundation = _foundation ?? const <String, dynamic>{};
     return _unifiedCoachEngine.evaluate(
@@ -1727,6 +1922,7 @@ class _TodaysCoachScreenState extends State<TodaysCoachScreen> {
             _hasSelfReportedFatigue(foundation),
         isPlannedTrainingDay: _isPlannedTrainingDay,
         learnedPatterns: _behaviorPatterns,
+        proactiveSignal: _proactiveSignal,
       ),
     );
   }
@@ -1926,14 +2122,8 @@ class _CoachCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
+    return MuscleUpPremiumCard(
       padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: AppTheme.card,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppTheme.border),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

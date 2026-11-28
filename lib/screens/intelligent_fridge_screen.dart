@@ -729,9 +729,8 @@ class _IntelligentFridgeScreenState extends State<IntelligentFridgeScreen> {
                   clipBehavior: Clip.antiAlias,
                   padding: const EdgeInsets.all(7),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppTheme.surface.withValues(alpha: .72),
                     borderRadius: BorderRadius.circular(13),
-                    border: Border.all(color: AppTheme.border),
                   ),
                   child: LayoutBuilder(
                     builder: (context, constraints) {
@@ -912,9 +911,8 @@ class _Surface extends StatelessWidget {
     margin: const EdgeInsets.only(bottom: 8),
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
     decoration: BoxDecoration(
-      color: Colors.white,
+      color: AppTheme.elevatedSurface,
       borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: AppTheme.border),
     ),
     child: child,
   );
@@ -942,14 +940,12 @@ class _InventoryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected
-          ? AppTheme.primaryGreen.withValues(alpha: .055)
-          : AppTheme.background,
+      color: selected ? AppTheme.selectedSurface : AppTheme.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(9),
         side: BorderSide(
           color: selected
-              ? AppTheme.primaryGreen.withValues(alpha: .28)
+              ? AppTheme.metallicGold.withValues(alpha: .9)
               : AppTheme.border,
         ),
       ),
@@ -1006,7 +1002,9 @@ class _InventoryTile extends StatelessWidget {
                     height: 19,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: selected ? AppTheme.primaryGreen : Colors.white,
+                      color: selected
+                          ? AppTheme.primaryGreen
+                          : AppTheme.fieldSurface,
                       border: Border.all(
                         color: selected
                             ? AppTheme.primaryGreen
@@ -1080,7 +1078,7 @@ class _IngredientImagePlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => const ColoredBox(
-    color: Color(0xFFEAF3EE),
+    color: AppTheme.fieldSurface,
     child: Icon(
       Icons.restaurant_outlined,
       size: 21,

@@ -1,25 +1,52 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:future_project/config/supabase_config.dart';
 import 'package:future_project/models/meal_analysis_result.dart';
 
+/// Returns the signed-in user's access token, or null when signed out.
+typedef AccessTokenProvider = String? Function();
+
+String? _currentSessionAccessToken() =>
+    Supabase.instance.client.auth.currentSession?.accessToken;
+
 class AIService {
-  const AIService();
+  const AIService({AccessTokenProvider accessToken = _currentSessionAccessToken})
+    : _accessToken = accessToken;
 
-  static const int _maxAttempts = 3;
+  final AccessTokenProvider _accessToken;
 
-  Future<MealAnalysisResult> analyzeMeal(File imageFile) async {
+  /// One client attempt only. The analyze-meal function already retries a
+  /// transient provider failure once; retrying here too multiplied paid AI
+  /// calls (up to 9 per scan, audit §6e).
+  static const int _maxAttempts = 1;
+
+  /// Server worst case: moderation (15 s) + 2 analysis attempts (30 s each).
+  static const Duration _requestTimeout = Duration(seconds: 90);
+
+  Future<MealAnalysisResult> analyzeMeal({
+    required Uint8List imageBytes,
+    required String mimeType,
+  }) async {
     final Uri uri = Uri.parse(
       '${SupabaseConfig.url}/functions/v1/analyze-meal',
     );
 
-    final List<int> imageBytes = await imageFile.readAsBytes();
+    // The function authenticates the user session itself; the public anon key
+    // is only sent as `apikey` for the gateway, never as the Bearer token.
+    final String? accessToken = _accessToken();
+    if (accessToken == null || accessToken.isEmpty) {
+      throw const AIServiceException(
+        message: 'Please sign in to analyze meals.',
+        statusCode: 401,
+      );
+    }
+
     final String imageBase64 = base64Encode(imageBytes);
-    final String mimeType = _getMimeType(imageFile.path);
 
     AIServiceException? lastError;
 
@@ -31,22 +58,16 @@ class AIService {
               headers: {
                 'Content-Type': 'application/json',
                 'apikey': SupabaseConfig.anonKey,
-                'Authorization':
-                    'Bearer ${SupabaseConfig.anonKey}',
+                'Authorization': 'Bearer $accessToken',
               },
               body: jsonEncode({
                 'image_base64': imageBase64,
                 'mime_type': mimeType,
               }),
             )
-            .timeout(
-              const Duration(seconds: 60),
-            );
+            .timeout(_requestTimeout);
 
-        final Map<String, dynamic> decodedBody =
-            _decodeResponse(
-          response,
-        );
+        final Map<String, dynamic> decodedBody = _decodeResponse(response);
 
         if (_isRetryableStatus(response.statusCode)) {
           lastError = AIServiceException(
@@ -56,15 +77,12 @@ class AIService {
           );
 
           if (attempt < _maxAttempts) {
-            await Future<void>.delayed(
-              Duration(seconds: attempt * 2),
-            );
+            await Future<void>.delayed(Duration(seconds: attempt * 2));
             continue;
           }
         }
 
-        if (response.statusCode < 200 ||
-            response.statusCode >= 300) {
+        if (response.statusCode < 200 || response.statusCode >= 300) {
           throw AIServiceException(
             message: _extractErrorMessage(decodedBody),
             statusCode: response.statusCode,
@@ -84,34 +102,27 @@ class AIService {
 
         if (analysis is! Map<String, dynamic>) {
           throw const AIServiceException(
-            message:
-                'The server did not return a valid meal analysis.',
+            message: 'The server did not return a valid meal analysis.',
           );
         }
 
         return MealAnalysisResult.fromMap(analysis);
       } on TimeoutException {
         lastError = const AIServiceException(
-          message:
-              'The meal analysis request timed out. Please try again.',
+          message: 'The meal analysis request timed out. Please try again.',
         );
 
         if (attempt < _maxAttempts) {
-          await Future<void>.delayed(
-            Duration(seconds: attempt * 2),
-          );
+          await Future<void>.delayed(Duration(seconds: attempt * 2));
           continue;
         }
-      } on SocketException {
+      } on http.ClientException {
         lastError = const AIServiceException(
-          message:
-              'No internet connection. Please check your network.',
+          message: 'No internet connection. Please check your network.',
         );
 
         if (attempt < _maxAttempts) {
-          await Future<void>.delayed(
-            Duration(seconds: attempt * 2),
-          );
+          await Future<void>.delayed(Duration(seconds: attempt * 2));
           continue;
         }
       } on AIServiceException catch (error) {
@@ -122,9 +133,7 @@ class AIService {
         lastError = error;
 
         if (attempt < _maxAttempts) {
-          await Future<void>.delayed(
-            Duration(seconds: attempt * 2),
-          );
+          await Future<void>.delayed(Duration(seconds: attempt * 2));
           continue;
         }
       }
@@ -137,16 +146,13 @@ class AIService {
         );
   }
 
-  Map<String, dynamic> _decodeResponse(
-    http.Response response,
-  ) {
+  Map<String, dynamic> _decodeResponse(http.Response response) {
     try {
       final dynamic decoded = jsonDecode(response.body);
 
       if (decoded is! Map<String, dynamic>) {
         throw const AIServiceException(
-          message:
-              'The server returned an unexpected response.',
+          message: 'The server returned an unexpected response.',
         );
       }
 
@@ -168,27 +174,7 @@ class AIService {
         statusCode == 504;
   }
 
-  String _getMimeType(String filePath) {
-    final String lowerPath = filePath.toLowerCase();
-
-    if (lowerPath.endsWith('.png')) {
-      return 'image/png';
-    }
-
-    if (lowerPath.endsWith('.webp')) {
-      return 'image/webp';
-    }
-
-    if (lowerPath.endsWith('.heic')) {
-      return 'image/heic';
-    }
-
-    return 'image/jpeg';
-  }
-
-  String _extractErrorMessage(
-    Map<String, dynamic> body,
-  ) {
+  String _extractErrorMessage(Map<String, dynamic> body) {
     final dynamic error = body['error'];
 
     if (error is String && error.isNotEmpty) {
@@ -225,8 +211,7 @@ class AIService {
       return 'Meal analysis is temporarily busy. Please try again shortly.';
     }
 
-    if (lowerMessage.contains('rate limit') ||
-        lowerMessage.contains('quota')) {
+    if (lowerMessage.contains('rate limit') || lowerMessage.contains('quota')) {
       return 'Too many requests were sent. Please wait a moment and try again.';
     }
 

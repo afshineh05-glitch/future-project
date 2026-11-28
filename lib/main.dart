@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -9,6 +10,7 @@ import 'package:future_project/screens/dashboard_screen.dart';
 import 'package:future_project/screens/password_recovery_screen.dart';
 import 'package:future_project/screens/welcome_screen.dart';
 import 'package:future_project/theme/app_theme.dart';
+import 'package:future_project/widgets/muscle_up_ui.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -107,17 +109,25 @@ class FutureProjectApp extends StatefulWidget {
 class _FutureProjectAppState extends State<FutureProjectApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
   StreamSubscription<AuthState>? _authSubscription;
+  Session? _session;
 
   @override
   void initState() {
     super.initState();
+    _session = Supabase.instance.client.auth.currentSession;
     _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((
       authState,
     ) {
-      if (authState.event != AuthChangeEvent.passwordRecovery) return;
-      _navigatorKey.currentState?.push(
-        MaterialPageRoute<void>(builder: (_) => const UpdatePasswordScreen()),
-      );
+      if (mounted && _session?.accessToken != authState.session?.accessToken) {
+        setState(() => _session = authState.session);
+      }
+
+      if (authState.event == AuthChangeEvent.passwordRecovery &&
+          (!kIsWeb || Uri.base.path != '/reset-password')) {
+        _navigatorKey.currentState?.push(
+          MaterialPageRoute<void>(builder: (_) => const UpdatePasswordScreen()),
+        );
+      }
     });
   }
 
@@ -129,7 +139,10 @@ class _FutureProjectAppState extends State<FutureProjectApp> {
 
   @override
   Widget build(BuildContext context) {
-    final Session? session = Supabase.instance.client.auth.currentSession;
+    final Uri launchUri = Uri.base;
+    final bool isPasswordResetRoute =
+        kIsWeb && launchUri.path == '/reset-password';
+    final String? resetError = launchUri.queryParameters['error_description'];
 
     return MaterialApp(
       navigatorKey: _navigatorKey,
@@ -138,7 +151,20 @@ class _FutureProjectAppState extends State<FutureProjectApp> {
       theme: AppTheme.lightTheme,
       themeAnimationDuration: const Duration(milliseconds: 220),
       themeAnimationCurve: Curves.easeOutCubic,
-      home: session != null ? const DashboardScreen() : const WelcomeScreen(),
+      builder: (context, child) =>
+          MuscleUpScreenBackground(child: child ?? const SizedBox.shrink()),
+      home: isPasswordResetRoute
+          ? resetError != null
+                ? PasswordRecoveryScreen(
+                    key: const ValueKey('expired-password-reset'),
+                    initialErrorMessage: resetError,
+                  )
+                : const UpdatePasswordScreen(
+                    key: ValueKey('password-reset-form'),
+                  )
+          : _session != null
+          ? const DashboardScreen(key: ValueKey('authenticated-home'))
+          : const WelcomeScreen(key: ValueKey('anonymous-home')),
     );
   }
 }

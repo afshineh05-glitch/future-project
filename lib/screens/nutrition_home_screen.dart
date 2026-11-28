@@ -21,8 +21,10 @@ import 'package:future_project/services/nutrition_profile_service.dart';
 import 'package:future_project/services/recovery_nutrition_service.dart';
 import 'package:future_project/services/smart_supplement_service.dart';
 import 'package:future_project/theme/app_theme.dart';
+import 'package:future_project/widgets/muscle_up_ui.dart';
 import 'package:future_project/widgets/nutrition_asset_image.dart';
 import 'package:future_project/widgets/smart_supplement_section.dart';
+import 'package:future_project/widgets/desktop_readable.dart';
 
 class NutritionHomeScreen extends StatefulWidget {
   const NutritionHomeScreen({super.key});
@@ -678,99 +680,101 @@ class _NutritionHomeScreenState extends State<NutritionHomeScreen> {
           const SizedBox(width: 10),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
-        children: [
-          _StrategyCard(
-            fuel: _performanceFuel,
-            isLoading: _isLoadingPerformanceFuel,
-            error: _performanceFuelError,
-            onRetry: _loadPerformanceFuel,
-          ),
-          const SizedBox(height: 26),
-          const _SectionTitle(
-            title: 'Meal Builder',
-            subtitle: 'Choose food sources and portions for your targets',
-          ),
-          const SizedBox(height: 12),
-          _MealBuilderCard(
-            data: _demo.mealBuilder,
-            result: _mealBuilderResult,
-            isLoading: _isBuildingMeal,
-            error: _mealBuilderError,
-            onBuild: _buildMeal,
-            onSwapFood: _swapMealFood,
-            onOpenCalorieMagnifier: _scanOrLogFood,
-          ),
-          const SizedBox(height: 26),
-          const _SectionTitle(
-            title: 'Consumed Today',
-            subtitle: 'A quick view of today’s intake',
-          ),
-          const SizedBox(height: 12),
-          _TodayProgressCard(
-            day: _todayFood,
-            fuel: _performanceFuel,
-            isLoading: _isLoadingTodayFood || _isLoadingPerformanceFuel,
-            error: _todayFoodError,
-            onRetry: _loadTodayFood,
-          ),
-          const SizedBox(height: 26),
-          const _SectionTitle(
-            title: 'Recovery Nutrition Requirements',
-            subtitle: 'Based on today’s workout and your goal',
-          ),
-          const SizedBox(height: 12),
-          _RecoveryCard(
-            recoveryContext: _recoveryContext,
-            source: _recoverySource,
-            differentWorkout: _differentRecoveryWorkout,
-            isLoading: _isLoadingRecovery,
-            error: _recoveryError,
-            onRetry: _loadRecoveryNutrition,
-            onSourceChanged: _setRecoverySource,
-            onWorkoutTypeChanged: _setDifferentWorkoutType,
-            onDurationChanged: _setDifferentWorkoutDuration,
-            onIntensityChanged: _setDifferentWorkoutIntensity,
-          ),
-          const SizedBox(height: 26),
-          const _SectionTitle(
-            title: 'Cook for Your Goal',
-            subtitle: 'Personalized meals in 45 minutes or less',
-          ),
-          const SizedBox(height: 12),
-          _RecipeList(
-            recipes: _cookForGoalRecipes,
-            refreshingIndexes: _refreshingRecipeIndexes,
-            isLoading: _isLoadingRecipes,
-            error: _recipeError,
-            onRetry: _refreshCookForGoal,
-            onTryAnother: _tryAnotherRecipe,
-          ),
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerRight,
-            child: OutlinedButton.icon(
-              onPressed: _openIntelligentFridge,
-              icon: const Icon(Icons.kitchen_outlined, size: 18),
-              label: const Text('Intelligent Fridge'),
+      body: DesktopReadable(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
+          children: [
+            _StrategyCard(
+              fuel: _performanceFuel,
+              isLoading: _isLoadingPerformanceFuel,
+              error: _performanceFuelError,
+              onRetry: _loadPerformanceFuel,
             ),
-          ),
-          const SizedBox(height: 28),
-          SmartSupplementSection(
-            items: _smartSupplements,
-            isLoading: _isLoadingSupplements,
-            error: _supplementError,
-            onRetry: _refreshSmartSupplements,
-          ),
-          const SizedBox(height: 28),
-          const _SectionTitle(
-            title: 'Member Offers',
-            subtitle: 'Optional savings, separate from nutrition guidance',
-          ),
-          const SizedBox(height: 12),
-          _MemberOffersList(items: _demo.offers),
-        ],
+            const SizedBox(height: 26),
+            const _SectionTitle(
+              title: 'Meal Builder',
+              subtitle: 'Choose food sources and portions for your targets',
+            ),
+            const SizedBox(height: 12),
+            _MealBuilderCard(
+              data: _demo.mealBuilder,
+              result: _mealBuilderResult,
+              isLoading: _isBuildingMeal,
+              error: _mealBuilderError,
+              onBuild: _buildMeal,
+              onSwapFood: _swapMealFood,
+              onOpenCalorieMagnifier: _scanOrLogFood,
+            ),
+            const SizedBox(height: 26),
+            const _SectionTitle(
+              title: 'Consumed Today',
+              subtitle: 'A quick view of today’s intake',
+            ),
+            const SizedBox(height: 12),
+            _TodayProgressCard(
+              day: _todayFood,
+              fuel: _performanceFuel,
+              isLoading: _isLoadingTodayFood || _isLoadingPerformanceFuel,
+              error: _todayFoodError,
+              onRetry: _loadTodayFood,
+            ),
+            const SizedBox(height: 26),
+            const _SectionTitle(
+              title: 'Recovery Nutrition Requirements',
+              subtitle: 'Based on today’s workout and your goal',
+            ),
+            const SizedBox(height: 12),
+            _RecoveryCard(
+              recoveryContext: _recoveryContext,
+              source: _recoverySource,
+              differentWorkout: _differentRecoveryWorkout,
+              isLoading: _isLoadingRecovery,
+              error: _recoveryError,
+              onRetry: _loadRecoveryNutrition,
+              onSourceChanged: _setRecoverySource,
+              onWorkoutTypeChanged: _setDifferentWorkoutType,
+              onDurationChanged: _setDifferentWorkoutDuration,
+              onIntensityChanged: _setDifferentWorkoutIntensity,
+            ),
+            const SizedBox(height: 26),
+            const _SectionTitle(
+              title: 'Cook for Your Goal',
+              subtitle: 'Personalized meals in 45 minutes or less',
+            ),
+            const SizedBox(height: 12),
+            _RecipeList(
+              recipes: _cookForGoalRecipes,
+              refreshingIndexes: _refreshingRecipeIndexes,
+              isLoading: _isLoadingRecipes,
+              error: _recipeError,
+              onRetry: _refreshCookForGoal,
+              onTryAnother: _tryAnotherRecipe,
+            ),
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton.icon(
+                onPressed: _openIntelligentFridge,
+                icon: const Icon(Icons.kitchen_outlined, size: 18),
+                label: const Text('Intelligent Fridge'),
+              ),
+            ),
+            const SizedBox(height: 28),
+            SmartSupplementSection(
+              items: _smartSupplements,
+              isLoading: _isLoadingSupplements,
+              error: _supplementError,
+              onRetry: _refreshSmartSupplements,
+            ),
+            const SizedBox(height: 28),
+            const _SectionTitle(
+              title: 'Member Offers',
+              subtitle: 'Optional savings, separate from nutrition guidance',
+            ),
+            const SizedBox(height: 12),
+            _MemberOffersList(items: _demo.offers),
+          ],
+        ),
       ),
     );
   }
@@ -838,8 +842,13 @@ class _StrategyCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(17, 15, 17, 10),
       decoration: BoxDecoration(
-        color: AppTheme.primaryGreen,
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppTheme.elevatedSurface, Color(0xFF211C13)],
+        ),
         borderRadius: BorderRadius.circular(21),
+        border: Border.all(color: AppTheme.deepGold.withValues(alpha: .62)),
         boxShadow: [
           BoxShadow(
             color: AppTheme.primaryGreen.withValues(alpha: 0.12),
@@ -870,9 +879,11 @@ class _StrategyCard extends StatelessWidget {
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.13),
+                    color: AppTheme.goldSurface.withValues(alpha: .72),
                     borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: Colors.white24),
+                    border: Border.all(
+                      color: AppTheme.deepGold.withValues(alpha: .65),
+                    ),
                   ),
                   child: Text(
                     fuel!.goalLabel,
@@ -2907,23 +2918,7 @@ class _SurfaceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: padding,
-      decoration: BoxDecoration(
-        color: AppTheme.card,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppTheme.border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.035),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: child,
-    );
+    return MuscleUpPremiumCard(padding: padding, child: child);
   }
 }
 
